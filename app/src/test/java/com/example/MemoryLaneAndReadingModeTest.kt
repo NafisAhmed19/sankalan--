@@ -11,6 +11,7 @@ import com.example.core.model.DiaryInvariants
 import com.example.core.model.DiaryWithPages
 import com.example.core.model.Page
 import com.example.core.model.ReadingLayout
+import com.example.features.memorylane.MemoryBookTransitionMath
 import com.example.features.memorylane.MemoryLaneCurator
 import com.example.features.memorylane.MemoryLaneReason
 import com.example.features.memorylane.MemoryPageTurnMath
@@ -216,6 +217,91 @@ class MemoryLaneAndReadingModeTest {
     assertFalse(backThreeQuarter.leafOnLeftHalf)
     assertEquals(0f, backThreeQuarter.pivotX, 0.001f)
     assertEquals(-45f, backThreeQuarter.rotationYDeg, 0.01f)
+  }
+
+  @Test
+  fun `book chapter feed groups 1 to 2 pages per diary and avoids repeating last book on wrap`() {
+    fun buildBook(id: String, pageCount: Int, archived: Boolean = false): DiaryWithPages {
+      val pages =
+        (0 until pageCount).map { idx ->
+          Page(
+            id = "$id-p$idx",
+            diaryId = id,
+            order = idx,
+            dateIso = "2026-04-0${idx + 1}",
+            title = "$id entry $idx",
+            elements = listOf(CanvasElement(id = "$id-e$idx", type = "text", text = "Story $idx")),
+          )
+        }
+      return DiaryWithPages(
+        diary = Diary(id = id, title = "Book $id", pageIds = pages.map { it.id }, archived = archived),
+        pages = pages,
+      )
+    }
+
+    val multiA = buildBook("bookA", pageCount = 4)
+    val multiB = buildBook("bookB", pageCount = 4)
+    val singleC = buildBook("bookC", pageCount = 1)
+    val archived = buildBook("bookArch", pageCount = 4, archived = true)
+
+    val feed = MemoryLaneCurator.buildBookChapterFeed(listOf(multiA, multiB, singleC, archived), roundSeed = 77L)
+    assertEquals(5, feed.size)
+    assertFalse(feed.any { it.diaryWithPages.diary.id == "bookArch" })
+
+    val groupedByChapter = feed.groupBy { it.chapterKey }
+    assertEquals(2, groupedByChapter.getValue("bookA").size)
+    assertEquals(2, groupedByChapter.getValue("bookB").size)
+    assertEquals(1, groupedByChapter.getValue("bookC").size)
+
+    // Pages within the same diary chapter stay adjacent and ordered forward
+    val aIndices = feed.mapIndexedNotNull { i, e -> if (e.chapterKey == "bookA") i to e.pageIndex else null }
+    assertEquals(1, aIndices[1].first - aIndices[0].first)
+    assertTrue(aIndices[0].second < aIndices[1].second)
+
+    // Wrapping avoids starting the next round with the same book that just closed
+    val lastBookId = feed.last().diaryWithPages.diary.id
+    val wrapped =
+      MemoryLaneCurator.buildBookChapterFeed(
+        diaries = listOf(multiA, multiB, singleC),
+        roundSeed = 88L,
+        avoidFirstDiaryId = lastBookId,
+      )
+    assertTrue(wrapped.first().diaryWithPages.diary.id != lastBookId)
+
+    // Single-diary library with 4 pages chunks into 2 chapters of 2 pages each
+    val singleLibraryFeed = MemoryLaneCurator.buildBookChapterFeed(listOf(multiA), roundSeed = 55L)
+    assertEquals(4, singleLibraryFeed.size)
+    assertEquals(2, singleLibraryFeed.map { it.chapterKey }.distinct().size)
+  }
+
+  @Test
+  fun `book transition math closes cover holds closed swipes out and brings incoming cover in`() {
+    val closingMid = MemoryBookTransitionMath.computeFrame(progress = 0.18f, direction = 1)
+    assertTrue(closingMid.outgoingCoverOpenProgress in 0.1f..0.9f)
+    assertEquals(0f, closingMid.outgoingSlideFraction, 0.001f)
+    assertFalse(closingMid.showIncomingCover)
+
+    val closedHold = MemoryBookTransitionMath.computeFrame(progress = 0.42f, direction = 1)
+    assertEquals(0f, closedHold.outgoingCoverOpenProgress, 0.001f)
+    assertEquals(0f, closedHold.outgoingSlideFraction, 0.001f)
+    assertEquals(1f, closedHold.outgoingAlpha, 0.001f)
+    assertFalse(closedHold.showIncomingCover)
+
+    val swipingMid = MemoryBookTransitionMath.computeFrame(progress = 0.72f, direction = 1)
+    assertEquals(0f, swipingMid.outgoingCoverOpenProgress, 0.001f)
+    assertTrue("Forward swipe moves outgoing cover left", swipingMid.outgoingSlideFraction < -0.5f)
+    assertTrue(swipingMid.showIncomingCover)
+    assertTrue("Incoming cover enters from right", swipingMid.incomingSlideFraction > 0.1f)
+
+    val settledEnd = MemoryBookTransitionMath.computeFrame(progress = 0.96f, direction = 1)
+    assertEquals(0f, settledEnd.outgoingAlpha, 0.001f)
+    assertTrue(settledEnd.showIncomingCover)
+    assertEquals(0f, settledEnd.incomingSlideFraction, 0.001f)
+    assertEquals(1f, settledEnd.incomingAlpha, 0.001f)
+
+    val backwardSwipe = MemoryBookTransitionMath.computeFrame(progress = 0.72f, direction = -1)
+    assertTrue("Backward swipe moves outgoing cover right", backwardSwipe.outgoingSlideFraction > 0.5f)
+    assertTrue("Backward incoming cover enters from left", backwardSwipe.incomingSlideFraction < -0.1f)
   }
 
   @Test

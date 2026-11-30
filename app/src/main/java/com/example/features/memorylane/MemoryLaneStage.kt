@@ -117,6 +117,7 @@ data class MemoryLaneEntry(
   val pageIndex: Int,
   val reason: MemoryLaneReason,
   val weight: Int,
+  val chapterKey: String = diaryWithPages.diary.id,
 )
 
 /**
@@ -201,6 +202,100 @@ private data class MemoryFlipPair(
   val targetIndex: Int,
   val wrapSeedIncrement: Long,
 )
+
+private data class MemoryBookTransitionPair(
+  val outgoing: MemoryLaneEntry,
+  val incoming: MemoryLaneEntry,
+  val direction: Int,
+  val targetIndex: Int,
+  val wrapSeedIncrement: Long,
+)
+
+data class MemoryBookTransitionFrame(
+  val outgoingCoverOpenProgress: Float,
+  val outgoingSlideFraction: Float,
+  val outgoingAlpha: Float,
+  val outgoingTiltDeg: Float,
+  val showIncomingCover: Boolean,
+  val incomingSlideFraction: Float,
+  val incomingAlpha: Float,
+  val incomingTiltDeg: Float,
+)
+
+object MemoryBookTransitionMath {
+  private fun smoothStep(t: Float): Float {
+    val c = t.coerceIn(0f, 1f)
+    return c * c * (3f - 2f * c)
+  }
+
+  /**
+   * Computes the 4-beat book-cycle transition across diary boundaries:
+   * - `0.00..0.36`: Current open diary closes smoothly back onto its front cover (`1f -> 0f`)
+   * - `0.36..0.48`: Closed diary cover rests clearly centered on the pedestal
+   * - `0.48..0.88`: Closed cover swipes horizontally off-stage while incoming diary cover slides in
+   * - `0.88..1.00`: Incoming closed cover settles centered before opening
+   */
+  fun computeFrame(progress: Float, direction: Int): MemoryBookTransitionFrame {
+    val p = progress.coerceIn(0f, 1f)
+    val dir = if (direction >= 0) 1f else -1f
+
+    if (p < 0.36f) {
+      val closeT = smoothStep(p / 0.36f)
+      return MemoryBookTransitionFrame(
+        outgoingCoverOpenProgress = (1f - closeT).coerceIn(0f, 1f),
+        outgoingSlideFraction = 0f,
+        outgoingAlpha = 1f,
+        outgoingTiltDeg = 0f,
+        showIncomingCover = false,
+        incomingSlideFraction = dir,
+        incomingAlpha = 0f,
+        incomingTiltDeg = 0f,
+      )
+    }
+
+    if (p < 0.48f) {
+      return MemoryBookTransitionFrame(
+        outgoingCoverOpenProgress = 0f,
+        outgoingSlideFraction = 0f,
+        outgoingAlpha = 1f,
+        outgoingTiltDeg = 0f,
+        showIncomingCover = false,
+        incomingSlideFraction = dir,
+        incomingAlpha = 0f,
+        incomingTiltDeg = 0f,
+      )
+    }
+
+    if (p < 0.88f) {
+      val outT = smoothStep((p - 0.48f) / 0.32f)
+      val outAlpha = (1f - ((outT - 0.35f) / 0.65f).coerceIn(0f, 1f))
+      val inVisible = p >= 0.56f
+      val inT = if (inVisible) smoothStep((p - 0.56f) / 0.32f) else 0f
+      val inAlpha = if (inVisible) (inT / 0.42f).coerceIn(0f, 1f) else 0f
+      return MemoryBookTransitionFrame(
+        outgoingCoverOpenProgress = 0f,
+        outgoingSlideFraction = -dir * outT,
+        outgoingAlpha = outAlpha,
+        outgoingTiltDeg = -dir * 7f * outT,
+        showIncomingCover = inVisible,
+        incomingSlideFraction = dir * (1f - inT),
+        incomingAlpha = inAlpha,
+        incomingTiltDeg = dir * 6f * (1f - inT),
+      )
+    }
+
+    return MemoryBookTransitionFrame(
+      outgoingCoverOpenProgress = 0f,
+      outgoingSlideFraction = -dir,
+      outgoingAlpha = 0f,
+      outgoingTiltDeg = 0f,
+      showIncomingCover = true,
+      incomingSlideFraction = 0f,
+      incomingAlpha = 1f,
+      incomingTiltDeg = 0f,
+    )
+  }
+}
 
 private const val ROUND_SEED_STEP = 0x517CC1B727220A95L
 private val PAGE_TURN_EASING = CubicBezierEasing(0.32f, 0.05f, 0.18f, 1.0f)
@@ -320,6 +415,98 @@ object MemoryLaneCurator {
 
     return perBookEntries.shuffled(Random(roundSeed))
   }
+
+  /**
+   * Builds a chaptered Memory Lane feed so each diary presents 1–2 pages before closing its cover
+   * and swiping out for the next diary's cover:
+   * - With 2+ non-archived diaries: shuffles book order per [roundSeed], picks up to [maxPagesPerBook]
+   *   pages per diary (sorted naturally by `pageIndex`), and tags them with `chapterKey = diary.id`.
+   *   Optionally rotates the feed if [avoidFirstDiaryId] matches the first chapter so round wraps
+   *   always transition to a different diary.
+   * - With 1 non-archived diary: groups shuffled eligible pages into consecutive chapters of
+   *   [maxPagesPerBook] so multi-page single journals also cycle cleanly through cover-close & swipe.
+   */
+  fun buildBookChapterFeed(
+    diaries: List<DiaryWithPages>,
+    roundSeed: Long = System.currentTimeMillis(),
+    monthDaySuffix: String = currentMonthDayIsoSuffix(),
+    maxPagesPerBook: Int = 2,
+    avoidFirstDiaryId: String? = null,
+  ): List<MemoryLaneEntry> {
+    val nonArchived = diaries.filter { !it.diary.archived }
+    if (nonArchived.isEmpty()) return emptyList()
+    val pageCap = maxPagesPerBook.coerceAtLeast(1)
+
+    fun toEntry(
+      bundle: DiaryWithPages,
+      page: Page,
+      pageIdx: Int,
+      chapterKey: String,
+    ): MemoryLaneEntry {
+      val isOnThisDay = !page.dateIso.isNullOrBlank() && page.dateIso.endsWith(monthDaySuffix)
+      var weight = 1
+      if (page.pinned) weight += 3
+      if (isOnThisDay) weight += 4
+      val reason =
+        when {
+          isOnThisDay -> MemoryLaneReason.ON_THIS_DAY
+          page.pinned -> MemoryLaneReason.PINNED
+          else -> MemoryLaneReason.CURATED
+        }
+      return MemoryLaneEntry(
+        diaryWithPages = bundle,
+        page = page,
+        pageIndex = pageIdx,
+        reason = reason,
+        weight = weight,
+        chapterKey = chapterKey,
+      )
+    }
+
+    if (nonArchived.size == 1) {
+      val onlyBundle = nonArchived.first()
+      val activePages = onlyBundle.pages.filter { !it.isDeleted }.sortedBy { it.order }
+      val contentIndexed =
+        activePages.mapIndexedNotNull { idx, page -> if (page.hasContent) idx to page else null }
+      val pool =
+        if (contentIndexed.isNotEmpty()) contentIndexed
+        else activePages.firstOrNull()?.let { listOf(0 to it) }.orEmpty()
+      if (pool.isEmpty()) return emptyList()
+      val shuffled = pool.shuffled(Random(roundSeed))
+      val chapters = shuffled.chunked(pageCap)
+      return chapters.flatMapIndexed { chapterIdx, chunk ->
+        val key = "${onlyBundle.diary.id}#$chapterIdx"
+        chunk.sortedBy { it.first }.map { (idx, page) -> toEntry(onlyBundle, page, idx, key) }
+      }
+    }
+
+    val perBookChapters =
+      nonArchived.mapNotNull { bundle ->
+        val activePages = bundle.pages.filter { !it.isDeleted }.sortedBy { it.order }
+        if (activePages.isEmpty()) return@mapNotNull null
+        val contentIndexed =
+          activePages.mapIndexedNotNull { idx, page -> if (page.hasContent) idx to page else null }
+        val pool =
+          if (contentIndexed.isNotEmpty()) contentIndexed
+          else activePages.mapIndexed { idx, p -> idx to p }
+        val bookRng = Random(roundSeed xor (bundle.diary.id.hashCode().toLong() * -7046029254386353131L))
+        val count = minOf(pageCap, pool.size)
+        val picked = pool.shuffled(bookRng).take(count).sortedBy { it.first }
+        picked.map { (idx, page) -> toEntry(bundle, page, idx, bundle.diary.id) }
+      }
+
+    if (perBookChapters.isEmpty()) return emptyList()
+    val orderedChapters = perBookChapters.shuffled(Random(roundSeed)).toMutableList()
+    if (
+      avoidFirstDiaryId != null &&
+      orderedChapters.size > 1 &&
+      orderedChapters.first().first().diaryWithPages.diary.id == avoidFirstDiaryId
+    ) {
+      val rotated = orderedChapters.removeAt(0)
+      orderedChapters.add(rotated)
+    }
+    return orderedChapters.flatten()
+  }
 }
 
 @Composable
@@ -338,7 +525,7 @@ fun MemoryLaneStage(
   var roundSeed by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }
   val memories =
     remember(activeDiaries, roundSeed) {
-      MemoryLaneCurator.buildRotatingLibraryFeed(activeDiaries, roundSeed = roundSeed)
+      MemoryLaneCurator.buildBookChapterFeed(activeDiaries, roundSeed = roundSeed)
     }
   var currentIndex by rememberSaveable { mutableIntStateOf(0) }
   var isPlaying by rememberSaveable { mutableStateOf(true) }
@@ -350,11 +537,13 @@ fun MemoryLaneStage(
   val useStaticCarousel = reduceMotion || liteMode
   val currentEntry = memories.getOrNull(currentIndex)
 
-  // Initial cover-open hinge + 3D spine-hinged page-turn animation state
+  // Initial cover-open hinge + 3D spine-hinged page-turn + full-book close/swipe/open cycle state
   val coverOpenProgress = remember { Animatable(if (useStaticCarousel) 1f else 0f) }
   val turnProgress = remember { Animatable(0f) }
+  val bookTransitionProgress = remember { Animatable(0f) }
   var hasCompletedCoverReveal by remember { mutableStateOf(useStaticCarousel) }
   var activeFlip by remember { mutableStateOf<MemoryFlipPair?>(null) }
+  var activeBookTransition by remember { mutableStateOf<MemoryBookTransitionPair?>(null) }
   var isDragging by remember { mutableStateOf(false) }
   var flipJob by remember { mutableStateOf<Job?>(null) }
   var flipToken by remember { mutableIntStateOf(0) }
@@ -374,10 +563,16 @@ fun MemoryLaneStage(
   ): Triple<MemoryLaneEntry, Int, Long>? {
     if (baseFeed.isEmpty()) return null
     val rawNext = baseIdx + step
+    val currentDiaryId = baseFeed.getOrNull(baseIdx)?.diaryWithPages?.diary?.id
     return when {
       rawNext >= baseFeed.size -> {
         val nextSeed = baseSeed + ROUND_SEED_STEP
-        val nextFeed = MemoryLaneCurator.buildRotatingLibraryFeed(latestDiaries, roundSeed = nextSeed)
+        val nextFeed =
+          MemoryLaneCurator.buildBookChapterFeed(
+            diaries = latestDiaries,
+            roundSeed = nextSeed,
+            avoidFirstDiaryId = currentDiaryId,
+          )
         val entry = nextFeed.firstOrNull() ?: baseFeed.first()
         Triple(entry, 0, ROUND_SEED_STEP)
       }
@@ -403,7 +598,88 @@ fun MemoryLaneStage(
     }
   }
 
-  fun triggerPageTurn(step: Int) {
+  fun commitInterruptedAnimations(): Triple<List<MemoryLaneEntry>, Int, Long>? {
+    val interruptedFlip = activeFlip
+    val interruptedBook = activeBookTransition
+    var baseFeed = latestMemories
+    var baseIndex = latestIndex
+    var baseSeed = latestSeed
+    when {
+      interruptedBook != null -> {
+        baseIndex = interruptedBook.targetIndex
+        if (interruptedBook.wrapSeedIncrement != 0L) {
+          baseSeed += interruptedBook.wrapSeedIncrement
+          baseFeed = MemoryLaneCurator.buildBookChapterFeed(latestDiaries, roundSeed = baseSeed)
+        }
+        currentIndex = baseIndex
+        roundSeed = baseSeed
+        activeBookTransition = null
+      }
+      interruptedFlip != null -> {
+        baseIndex = interruptedFlip.targetIndex
+        if (interruptedFlip.wrapSeedIncrement != 0L) {
+          baseSeed += interruptedFlip.wrapSeedIncrement
+          baseFeed = MemoryLaneCurator.buildBookChapterFeed(latestDiaries, roundSeed = baseSeed)
+        }
+        currentIndex = baseIndex
+        roundSeed = baseSeed
+        activeFlip = null
+      }
+    }
+    return if (baseFeed.isNotEmpty()) Triple(baseFeed, baseIndex, baseSeed) else null
+  }
+
+  fun triggerBookTransition(
+    step: Int,
+    outgoing: MemoryLaneEntry,
+    incoming: MemoryLaneEntry,
+    targetIdx: Int,
+    wrapInc: Long,
+    startProgress: Float = 0f,
+  ) {
+    val myToken = ++flipToken
+    flipJob?.cancel()
+    val pair =
+      MemoryBookTransitionPair(
+        outgoing = outgoing,
+        incoming = incoming,
+        direction = if (step >= 0) 1 else -1,
+        targetIndex = targetIdx,
+        wrapSeedIncrement = wrapInc,
+      )
+    activeFlip = null
+    activeBookTransition = pair
+    hasCompletedCoverReveal = true
+
+    flipJob =
+      coroutineScope.launch {
+        turnProgress.snapTo(0f)
+        bookTransitionProgress.snapTo(startProgress.coerceIn(0f, 0.99f))
+        val remainingDuration = ((1f - startProgress.coerceIn(0f, 0.99f)) * 1760f).toInt().coerceAtLeast(380)
+        bookTransitionProgress.animateTo(
+          targetValue = 1f,
+          animationSpec = tween(durationMillis = remainingDuration, easing = FastOutSlowInEasing),
+        )
+        if (flipToken != myToken) return@launch
+        currentIndex = pair.targetIndex
+        if (pair.wrapSeedIncrement != 0L) {
+          roundSeed += pair.wrapSeedIncrement
+        }
+        coverOpenProgress.snapTo(0f)
+        bookTransitionProgress.snapTo(0f)
+        activeBookTransition = null
+
+        // Present the incoming diary's closed cover briefly, then open it slowly into the spread
+        delay(420L)
+        if (flipToken != myToken) return@launch
+        coverOpenProgress.animateTo(
+          targetValue = 1f,
+          animationSpec = tween(durationMillis = 880, easing = FastOutSlowInEasing),
+        )
+      }
+  }
+
+  fun triggerStep(step: Int) {
     val feed = latestMemories
     if (feed.size <= 1) return
     if (useStaticCarousel) {
@@ -414,27 +690,23 @@ fun MemoryLaneStage(
     val myToken = ++flipToken
     flipJob?.cancel()
 
-    // If a previous flip was mid-flight, commit its destination immediately so rapid clicks chain smoothly
-    val interrupted = activeFlip
-    var baseFeed = feed
-    var baseIndex = latestIndex
-    var baseSeed = latestSeed
-    val outgoing: MemoryLaneEntry
-    if (interrupted != null) {
-      baseIndex = interrupted.targetIndex
-      if (interrupted.wrapSeedIncrement != 0L) {
-        baseSeed += interrupted.wrapSeedIncrement
-        baseFeed = MemoryLaneCurator.buildRotatingLibraryFeed(latestDiaries, roundSeed = baseSeed)
-      }
-      currentIndex = baseIndex
-      roundSeed = baseSeed
-      outgoing = interrupted.incoming
-    } else {
-      outgoing = baseFeed.getOrNull(baseIndex) ?: return
-    }
-
+    val baseState = commitInterruptedAnimations() ?: return
+    val (baseFeed, baseIndex, baseSeed) = baseState
+    val outgoing = baseFeed.getOrNull(baseIndex) ?: return
     val resolved = resolveTargetForStep(baseFeed, baseIndex, baseSeed, step) ?: return
     val (incoming, targetIdx, wrapInc) = resolved
+
+    if (incoming.chapterKey != outgoing.chapterKey) {
+      triggerBookTransition(
+        step = step,
+        outgoing = outgoing,
+        incoming = incoming,
+        targetIdx = targetIdx,
+        wrapInc = wrapInc,
+      )
+      return
+    }
+
     val pair =
       MemoryFlipPair(
         outgoing = outgoing,
@@ -465,24 +737,34 @@ fun MemoryLaneStage(
       }
   }
 
-  // Reset cover reveal when diary collection changes from empty -> populated
+  // Initial cover presentation + smooth open reveal when memories first appear
   LaunchedEffect(memories.isEmpty(), useStaticCarousel) {
     if (useStaticCarousel) {
       hasCompletedCoverReveal = true
       coverOpenProgress.snapTo(1f)
       activeFlip = null
+      activeBookTransition = null
       turnProgress.snapTo(0f)
-    } else if (!memories.isEmpty() && !hasCompletedCoverReveal) {
+      bookTransitionProgress.snapTo(0f)
+    } else if (memories.isEmpty()) {
+      hasCompletedCoverReveal = false
+      activeFlip = null
+      activeBookTransition = null
       coverOpenProgress.snapTo(0f)
+      turnProgress.snapTo(0f)
+      bookTransitionProgress.snapTo(0f)
+    } else if (!hasCompletedCoverReveal) {
+      coverOpenProgress.snapTo(0f)
+      delay(520L)
       coverOpenProgress.animateTo(
         targetValue = 1f,
-        animationSpec = tween(durationMillis = 740, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 880, easing = FastOutSlowInEasing),
       )
       hasCompletedCoverReveal = true
     }
   }
 
-  // Auto-play timer: cleanly pauses while dragging, paused by user, or mid-flip
+  // Auto-play timer: cleanly pauses while dragging, paused by user, or mid-flip/book-transition
   LaunchedEffect(
     memories.size,
     currentIndex,
@@ -490,6 +772,7 @@ fun MemoryLaneStage(
     isPlaying,
     isDragging,
     activeFlip,
+    activeBookTransition,
     hasCompletedCoverReveal,
     useStaticCarousel,
   ) {
@@ -501,13 +784,20 @@ fun MemoryLaneStage(
       }
       return@LaunchedEffect
     }
-    if (hasCompletedCoverReveal && isPlaying && !isDragging && activeFlip == null && memories.size > 1) {
-      delay(4400L)
-      triggerPageTurn(1)
+    if (
+      hasCompletedCoverReveal &&
+      isPlaying &&
+      !isDragging &&
+      activeFlip == null &&
+      activeBookTransition == null &&
+      memories.size > 1
+    ) {
+      delay(3400L)
+      triggerStep(1)
     }
   }
 
-  val displayedEntry = activeFlip?.outgoing ?: currentEntry
+  val displayedEntry = activeBookTransition?.outgoing ?: activeFlip?.outgoing ?: currentEntry
 
   Surface(
     shape = MaterialTheme.shapes.medium,
@@ -558,7 +848,7 @@ fun MemoryLaneStage(
             horizontalArrangement = Arrangement.spacedBy(2.dp),
           ) {
             IconButton(
-              onClick = { triggerPageTurn(-1) },
+              onClick = { triggerStep(-1) },
               enabled = memories.size > 1,
               modifier = Modifier.minimumInteractiveComponentSize().testTag("memory_lane_prev"),
             ) {
@@ -579,7 +869,7 @@ fun MemoryLaneStage(
               )
             }
             IconButton(
-              onClick = { triggerPageTurn(1) },
+              onClick = { triggerStep(1) },
               enabled = memories.size > 1,
               modifier = Modifier.minimumInteractiveComponentSize().testTag("memory_lane_next"),
             ) {
@@ -639,48 +929,99 @@ fun MemoryLaneStage(
                 if (useStaticCarousel) return@pointerInput
                 var totalDragX = 0f
                 var activeDragPair: MemoryFlipPair? = null
+                var activeBoundaryTarget: Triple<MemoryLaneEntry, Int, Long>? = null
+                var activeBoundaryDir = 1
+                var dragFraction = 0f
                 detectHorizontalDragGestures(
                   onDragStart = {
                     if (latestMemories.size <= 1) return@detectHorizontalDragGestures
                     flipJob?.cancel()
                     ++flipToken
+                    commitInterruptedAnimations()
                     isDragging = true
                     hasCompletedCoverReveal = true
                     totalDragX = 0f
                     activeDragPair = null
+                    activeBoundaryTarget = null
+                    dragFraction = 0f
                   },
                   onHorizontalDrag = { change, dragAmount ->
                     if (latestMemories.size <= 1) return@detectHorizontalDragGestures
                     change.consume()
                     totalDragX += dragAmount
                     val desiredDir = if (totalDragX <= 0f) 1 else -1
-                    if (activeDragPair == null || activeDragPair?.direction != desiredDir) {
-                      val current = latestMemories.getOrNull(latestIndex) ?: return@detectHorizontalDragGestures
-                      val resolved =
-                        resolveTargetForStep(
-                          baseFeed = latestMemories,
-                          baseIdx = latestIndex,
-                          baseSeed = latestSeed,
-                          step = desiredDir,
-                        ) ?: return@detectHorizontalDragGestures
-                      activeDragPair =
-                        MemoryFlipPair(
-                          outgoing = current,
-                          incoming = resolved.first,
-                          direction = desiredDir,
-                          targetIndex = resolved.second,
-                          wrapSeedIncrement = resolved.third,
-                        )
-                      activeFlip = activeDragPair
-                    }
+                    val current = latestMemories.getOrNull(latestIndex) ?: return@detectHorizontalDragGestures
+                    val resolved =
+                      resolveTargetForStep(
+                        baseFeed = latestMemories,
+                        baseIdx = latestIndex,
+                        baseSeed = latestSeed,
+                        step = desiredDir,
+                      ) ?: return@detectHorizontalDragGestures
                     val sweepSpan = (stageWidthPx * 0.62f).coerceAtLeast(180f)
-                    val dragFraction = (abs(totalDragX) / sweepSpan).coerceIn(0f, 1f)
-                    coroutineScope.launch {
-                      coverOpenProgress.snapTo(1f)
-                      turnProgress.snapTo(dragFraction)
+                    dragFraction = (abs(totalDragX) / sweepSpan).coerceIn(0f, 1f)
+
+                    if (resolved.first.chapterKey != current.chapterKey) {
+                      activeDragPair = null
+                      activeFlip = null
+                      activeBoundaryTarget = resolved
+                      activeBoundaryDir = desiredDir
+                      coroutineScope.launch {
+                        turnProgress.snapTo(0f)
+                        coverOpenProgress.snapTo((1f - dragFraction * 0.6f).coerceIn(0.4f, 1f))
+                      }
+                    } else {
+                      activeBoundaryTarget = null
+                      if (activeDragPair == null || activeDragPair?.direction != desiredDir) {
+                        activeDragPair =
+                          MemoryFlipPair(
+                            outgoing = current,
+                            incoming = resolved.first,
+                            direction = desiredDir,
+                            targetIndex = resolved.second,
+                            wrapSeedIncrement = resolved.third,
+                          )
+                        activeFlip = activeDragPair
+                      }
+                      coroutineScope.launch {
+                        coverOpenProgress.snapTo(1f)
+                        turnProgress.snapTo(dragFraction)
+                      }
                     }
                   },
                   onDragEnd = {
+                    val boundary = activeBoundaryTarget
+                    if (boundary != null) {
+                      val current = latestMemories.getOrNull(latestIndex)
+                      val shouldCommit = dragFraction >= 0.22f
+                      isDragging = false
+                      activeBoundaryTarget = null
+                      if (shouldCommit && current != null) {
+                        val startTransition = (dragFraction * 0.28f).coerceIn(0.04f, 0.28f)
+                        triggerBookTransition(
+                          step = activeBoundaryDir,
+                          outgoing = current,
+                          incoming = boundary.first,
+                          targetIdx = boundary.second,
+                          wrapInc = boundary.third,
+                          startProgress = startTransition,
+                        )
+                      } else {
+                        val myToken = ++flipToken
+                        flipJob =
+                          coroutineScope.launch {
+                            coverOpenProgress.animateTo(
+                              targetValue = 1f,
+                              animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                            )
+                            if (flipToken == myToken) {
+                              coverOpenProgress.snapTo(1f)
+                            }
+                          }
+                      }
+                      return@detectHorizontalDragGestures
+                    }
+
                     val pair = activeDragPair
                     if (pair == null) {
                       isDragging = false
@@ -725,9 +1066,11 @@ fun MemoryLaneStage(
                       }
                   },
                   onDragCancel = {
+                    activeBoundaryTarget = null
                     val myToken = ++flipToken
                     flipJob =
                       coroutineScope.launch {
+                        coverOpenProgress.animateTo(1f, spring(stiffness = Spring.StiffnessMedium))
                         turnProgress.animateTo(
                           targetValue = 0f,
                           animationSpec = spring(stiffness = Spring.StiffnessMedium),
@@ -741,7 +1084,13 @@ fun MemoryLaneStage(
                 )
               }
               .clickable(role = Role.Button) {
-                val target = activeFlip?.incoming ?: currentEntry
+                val activeBook = activeBookTransition
+                val target =
+                  when {
+                    activeBook != null && bookTransitionProgress.value >= 0.56f -> activeBook.incoming
+                    activeBook != null -> activeBook.outgoing
+                    else -> activeFlip?.incoming ?: currentEntry
+                  }
                 if (target != null) {
                   onOpenMemory(target.diaryWithPages, target.pageIndex)
                 }
@@ -796,6 +1145,7 @@ fun MemoryLaneStage(
             )
           }
 
+          val activeTransition = activeBookTransition
           if (useStaticCarousel) {
             AnimatedContent(
               targetState = displayedEntry,
@@ -811,6 +1161,62 @@ fun MemoryLaneStage(
                 numeralStyle = numeralStyle,
                 modifier = Modifier.padding(horizontal = SankalanSpacing.md, vertical = SankalanSpacing.md),
               )
+            }
+          } else if (activeTransition != null) {
+            val bookFrame =
+              MemoryBookTransitionMath.computeFrame(
+                progress = bookTransitionProgress.value,
+                direction = activeTransition.direction,
+              )
+            Box(
+              modifier = Modifier.padding(horizontal = SankalanSpacing.md, vertical = SankalanSpacing.md),
+              contentAlignment = Alignment.Center,
+            ) {
+              if (bookFrame.outgoingCoverOpenProgress > 0.002f) {
+                MemoryOpenSpreadBook(
+                  outgoingEntry = activeTransition.outgoing,
+                  incomingEntry = null,
+                  turnProgress = 0f,
+                  turnDirection = 1,
+                  coverOpenProgress = bookFrame.outgoingCoverOpenProgress,
+                  numeralStyle = numeralStyle,
+                )
+              } else {
+                if (bookFrame.outgoingAlpha > 0.01f) {
+                  BookCoverArt(
+                    diary = activeTransition.outgoing.diaryWithPages.diary,
+                    pageCount = activeTransition.outgoing.diaryWithPages.pages.size,
+                    numeralStyle = numeralStyle,
+                    isBack = false,
+                    modifier =
+                      Modifier
+                        .width(126.dp)
+                        .height(174.dp)
+                        .graphicsLayer {
+                          translationX = bookFrame.outgoingSlideFraction * stageWidthPx * 0.72f
+                          rotationZ = bookFrame.outgoingTiltDeg
+                          alpha = bookFrame.outgoingAlpha
+                        },
+                  )
+                }
+                if (bookFrame.showIncomingCover && bookFrame.incomingAlpha > 0.01f) {
+                  BookCoverArt(
+                    diary = activeTransition.incoming.diaryWithPages.diary,
+                    pageCount = activeTransition.incoming.diaryWithPages.pages.size,
+                    numeralStyle = numeralStyle,
+                    isBack = false,
+                    modifier =
+                      Modifier
+                        .width(126.dp)
+                        .height(174.dp)
+                        .graphicsLayer {
+                          translationX = bookFrame.incomingSlideFraction * stageWidthPx * 0.72f
+                          rotationZ = bookFrame.incomingTiltDeg
+                          alpha = bookFrame.incomingAlpha
+                        },
+                  )
+                }
+              }
             }
           } else {
             Box(
@@ -837,7 +1243,8 @@ fun MemoryLaneStage(
         ) {
           Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
             val dotCount = memories.size.coerceAtMost(7)
-            val displayDotIdx = (activeFlip?.targetIndex ?: currentIndex) % dotCount
+            val displayDotIdx =
+              (activeBookTransition?.targetIndex ?: activeFlip?.targetIndex ?: currentIndex) % dotCount
             for (i in 0 until dotCount) {
               val active = i == displayDotIdx
               Box(
@@ -859,7 +1266,13 @@ fun MemoryLaneStage(
 
           TextButton(
             onClick = {
-              val target = activeFlip?.incoming ?: currentEntry
+              val activeBook = activeBookTransition
+              val target =
+                when {
+                  activeBook != null && bookTransitionProgress.value >= 0.56f -> activeBook.incoming
+                  activeBook != null -> activeBook.outgoing
+                  else -> activeFlip?.incoming ?: currentEntry
+                }
               if (target != null) {
                 onOpenMemory(target.diaryWithPages, target.pageIndex)
               }
@@ -892,31 +1305,48 @@ private fun MemoryOpenSpreadBook(
     modifier = modifier.fillMaxWidth().height(186.dp),
     contentAlignment = Alignment.Center,
   ) {
-    if (coverOpenProgress < 0.45f) {
-      // Initial reveal: Detailed tactile BookCoverArt swinging open on its spine hinge
-      val coverPhase = (coverOpenProgress / 0.45f).coerceIn(0f, 1f)
-      BookCoverArt(
-        diary = outgoingEntry.diaryWithPages.diary,
-        pageCount = outgoingEntry.diaryWithPages.pages.size,
-        numeralStyle = numeralStyle,
-        isBack = false,
-        modifier =
-          Modifier
-            .width(126.dp)
-            .height(174.dp)
-            .graphicsLayer {
-              rotationY = -88f * coverPhase
-              cameraDistance = 12f * density
-              transformOrigin = TransformOrigin(0f, 0.5f)
-              alpha = (1f - coverPhase * 0.25f).coerceIn(0.65f, 1f)
-            },
-      )
+    if (coverOpenProgress < 0.48f) {
+      // Initial reveal or closing settle: Detailed tactile BookCoverArt swinging on its spine hinge
+      val coverPhase = (coverOpenProgress / 0.48f).coerceIn(0f, 1f)
+      Box(
+        modifier = Modifier.width(126.dp).height(174.dp),
+        contentAlignment = Alignment.Center,
+      ) {
+        if (coverPhase > 0.04f) {
+          // Warm paper block inside the opening/closing hardcover
+          Surface(
+            shape = RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp, topStart = 3.dp, bottomStart = 3.dp),
+            color = parseHexColor(outgoingEntry.page.background.tintHex, SankalanTokens.Paper),
+            border = BorderStroke(1.2.dp, parseHexColor(outgoingEntry.diaryWithPages.diary.cover.accentHex, SankalanTokens.AntiqueGold).copy(alpha = 0.7f)),
+            shadowElevation = 6.dp,
+            modifier = Modifier.fillMaxSize().padding(vertical = 3.dp, horizontal = 2.dp),
+          ) {
+            SpreadRightPageContent(entry = outgoingEntry)
+          }
+        }
+        BookCoverArt(
+          diary = outgoingEntry.diaryWithPages.diary,
+          pageCount = outgoingEntry.diaryWithPages.pages.size,
+          numeralStyle = numeralStyle,
+          isBack = false,
+          modifier =
+            Modifier
+              .fillMaxSize()
+              .graphicsLayer {
+                rotationY = -88f * coverPhase
+                cameraDistance = 12f * density
+                transformOrigin = TransformOrigin(0f, 0.5f)
+                alpha = (1f - coverPhase * 0.18f).coerceIn(0.78f, 1f)
+              },
+        )
+      }
     } else {
-      // Unfold from 0.45f -> 1f on first entry, then 1f during resting & 3D page turns
+      // Unfold both pages smoothly from 0.48f -> 1f (and reverse cleanly during cover close)
       val unfoldFraction =
-        if (coverOpenProgress < 1f) ((coverOpenProgress - 0.45f) / 0.55f).coerceIn(0f, 1f) else 1f
-      val spreadScale = (0.86f + 0.14f * unfoldFraction).coerceIn(0.86f, 1f)
-      val spreadAlpha = (0.35f + 0.65f * unfoldFraction).coerceIn(0.35f, 1f)
+        if (coverOpenProgress < 1f) ((coverOpenProgress - 0.48f) / 0.52f).coerceIn(0f, 1f) else 1f
+      val spreadScaleX = (0.58f + 0.42f * unfoldFraction).coerceIn(0.58f, 1f)
+      val spreadScaleY = (0.95f + 0.05f * unfoldFraction).coerceIn(0.95f, 1f)
+      val spreadAlpha = (0.65f + 0.35f * unfoldFraction).coerceIn(0.65f, 1f)
 
       // Smoothly transition outer binding colors across diaries during page turn
       val outCoverColor = parseHexColor(outgoingEntry.diaryWithPages.diary.cover.colorHex, SankalanTokens.Leather)
@@ -978,8 +1408,8 @@ private fun MemoryOpenSpreadBook(
             .fillMaxWidth()
             .height(176.dp)
             .graphicsLayer {
-              scaleX = spreadScale
-              scaleY = spreadScale
+              scaleX = spreadScaleX
+              scaleY = spreadScaleY
               alpha = spreadAlpha
               transformOrigin = TransformOrigin.Center
             },
