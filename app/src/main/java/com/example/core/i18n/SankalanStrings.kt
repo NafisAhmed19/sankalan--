@@ -761,7 +761,7 @@ object StringsEn : SankalanStrings {
   override val highContrastDescription = "Boosts text and border contrast across dark and light surfaces."
   override val privacyAndStorageTitle = "Privacy & Local Storage"
   override val privacyAndStorageBody = "All journals, voice clips, and PIN hashes stay strictly offline on your device. No account or hidden telemetry exists."
-  override val appVersionLabel = "Sankalan-t · Version 1.0.3 (NRST.tech)"
+  override val appVersionLabel = "Sankalan-t · Version 1.0.4 (NRST.tech)"
 
   override val studioCatFlorals = "Florals (Pack 2)"
   override val studioCatEphemera = "Ephemera (Pack 3)"
@@ -1241,7 +1241,7 @@ object StringsBnBd : SankalanStrings {
   override val highContrastDescription = "ডার্ক ও লাইট উভয় মোডে লেখা ও বর্ডারের স্পষ্টতা বাড়ায়।"
   override val privacyAndStorageTitle = "গোপনীয়তা ও লোকাল স্টোরেজ"
   override val privacyAndStorageBody = "আপনার সমস্ত ডায়েরি, ভয়েস নোট ও পিন কোড সম্পূর্ণ অফলাইনে নিজস্ব ডিভাইসে সুরক্ষিত থাকে।"
-  override val appVersionLabel = "সংকলন-ৎ · সংস্করণ ১.০.৩ (NRST.tech)"
+  override val appVersionLabel = "সংকলন-ৎ · সংস্করণ ১.০.৪ (NRST.tech)"
 
   override val studioCatFlorals = "ফুল ও পাতা (প্যাক ২)"
   override val studioCatEphemera = "ইফেমেরা ও কাগজ (প্যাক ৩)"
