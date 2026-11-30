@@ -276,6 +276,11 @@ fun FeedbackCommunityCard(
         style = MaterialTheme.typography.bodyMedium,
         color = palette.textSecondary,
       )
+      Text(
+        text = strings.feedbackPrivacyNotice,
+        style = MaterialTheme.typography.labelSmall,
+        color = palette.goldAccent,
+      )
 
       if (statusBanner != null) {
         val (isSuccess, msg) = statusBanner

@@ -62,6 +62,11 @@ data class AppSettings(
   val lockEnabled: Boolean = false,
   val hasChosenInitialLanguage: Boolean = false,
   val githubUpdateRepo: String = "NafisAhmed19/sankalan--",
+  val isCustomUpdateRepoConfirmed: Boolean = false,
+  val driveAutoSyncEnabled: Boolean = false,
+  val driveLastSyncedAtMs: Long = 0L,
+  val driveLastSyncStatus: String = "",
+  val drivePromptNotifiedOnce: Boolean = false,
 )
 
 /**

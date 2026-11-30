@@ -4,6 +4,7 @@ import android.content.Context
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
+import android.os.SystemClock
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -236,6 +237,12 @@ class AppLockManager(
       .apply()
   }
 
+  fun verifyPinForSensitiveAction(rawPin: String, onVerified: () -> Unit): Boolean {
+    if (!verifyPin(rawPin)) return false
+    onVerified()
+    return true
+  }
+
   fun canUsePlatformBiometrics(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
 
   fun launchBiometricUnlock(
@@ -249,6 +256,7 @@ class AppLockManager(
       onFallbackOrError()
       return
     }
+    AppLockSessionGuard.skipNextBackgroundRelock()
     val cancellation = CancellationSignal()
     val executor = context.mainExecutor
     try {
@@ -256,23 +264,29 @@ class AppLockManager(
         BiometricPrompt.Builder(context)
           .setTitle(title)
           .setSubtitle(subtitle)
-          .setNegativeButton(cancelLabel, executor) { _, _ -> onFallbackOrError() }
+          .setNegativeButton(cancelLabel, executor) { _, _ ->
+            AppLockSessionGuard.clearSkipOnResume()
+            onFallbackOrError()
+          }
           .build()
       prompt.authenticate(
         cancellation,
         executor,
         object : BiometricPrompt.AuthenticationCallback() {
           override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) {
+            AppLockSessionGuard.clearSkipOnResume()
             resetLockout()
             onSuccess()
           }
 
           override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+            AppLockSessionGuard.clearSkipOnResume()
             onFallbackOrError()
           }
         },
       )
     } catch (_: Throwable) {
+      AppLockSessionGuard.clearSkipOnResume()
       onFallbackOrError()
     }
   }
@@ -284,6 +298,29 @@ class AppLockManager(
     private const val KEY_ALGO = "pin_algo_v2"
     private const val KEY_FAILED_ATTEMPTS = "pin_failed_attempts"
     private const val KEY_LOCKOUT_UNTIL_MS = "pin_lockout_until_ms"
+  }
+}
+
+/**
+ * Prevents external system overlays launched by the user (Photo Picker, SAF file pickers,
+ * share sheet, notification permission prompt, BiometricPrompt) from causing an unwanted
+ * ON_STOP relock upon return.
+ */
+object AppLockSessionGuard {
+  @Volatile private var suppressUntilElapsedMs: Long = 0L
+
+  fun skipNextBackgroundRelock(windowMs: Long = 120_000L) {
+    suppressUntilElapsedMs = SystemClock.elapsedRealtime() + windowMs
+  }
+
+  fun consumeSkipOnStop(): Boolean {
+    val active = SystemClock.elapsedRealtime() <= suppressUntilElapsedMs
+    suppressUntilElapsedMs = 0L
+    return active
+  }
+
+  fun clearSkipOnResume() {
+    suppressUntilElapsedMs = 0L
   }
 }
 
@@ -592,6 +629,119 @@ fun SetAppPinDialog(
         modifier = Modifier.testTag("set_pin_save_btn"),
       ) {
         Text(strings.save)
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) { Text(strings.cancel, color = palette.textSecondary) }
+    },
+  )
+}
+
+@Composable
+fun VerifyAppLockDialog(
+  description: String,
+  numeralStyle: NumeralStyle,
+  onDismiss: () -> Unit,
+  onVerified: () -> Unit,
+) {
+  val strings = LocalStrings.current
+  val palette = LocalSankalanPalette.current
+  val context = LocalContext.current
+  val lockManager = remember(context) { AppLockManager(context) }
+
+  var enteredPin by remember { mutableStateOf("") }
+  var showError by remember { mutableStateOf(false) }
+  var lockoutSeconds by remember { mutableIntStateOf(lockManager.remainingLockoutSeconds()) }
+
+  LaunchedEffect(lockoutSeconds) {
+    if (lockoutSeconds > 0) {
+      delay(1_000L)
+      lockoutSeconds = lockManager.remainingLockoutSeconds()
+    }
+  }
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    containerColor = palette.cardSurface,
+    titleContentColor = palette.textPrimary,
+    textContentColor = palette.textPrimary,
+    icon = { Icon(Icons.Outlined.Lock, contentDescription = null, tint = palette.goldAccent) },
+    title = { Text(strings.appLockVerifyCurrentTitle) },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(SankalanSpacing.sm)) {
+        Text(description, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+        OutlinedTextField(
+          value = enteredPin,
+          onValueChange = { raw ->
+            enteredPin = raw.filter { it in '0'..'9' }.take(6)
+            showError = false
+          },
+          label = { Text(strings.appLockPinHint) },
+          singleLine = true,
+          enabled = lockoutSeconds <= 0,
+          visualTransformation = PasswordVisualTransformation(),
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+          modifier = Modifier.fillMaxWidth().testTag("verify_lock_pin_input"),
+        )
+        if (lockoutSeconds > 0 || showError) {
+          val msg =
+            if (lockoutSeconds > 0) {
+              "${strings.appLockWrongPin} (${formatDigits(lockoutSeconds.toString(), numeralStyle)}s)"
+            } else {
+              strings.appLockWrongPin
+            }
+          Text(msg, style = MaterialTheme.typography.bodySmall, color = SankalanTokens.Terracotta)
+        }
+        if (lockManager.canUsePlatformBiometrics()) {
+          OutlinedButton(
+            onClick = {
+              lockManager.launchBiometricUnlock(
+                title = strings.appLockVerifyCurrentTitle,
+                subtitle = description,
+                cancelLabel = strings.cancel,
+                onSuccess = onVerified,
+                onFallbackOrError = {},
+              )
+            },
+            border = BorderStroke(1.dp, palette.borderGold),
+            shape = MaterialTheme.shapes.small,
+            modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("verify_lock_biometric_btn"),
+          ) {
+            Icon(Icons.Outlined.Fingerprint, contentDescription = null, tint = palette.goldAccent)
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(strings.appLockBiometricButton, color = palette.textPrimary)
+          }
+        }
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = {
+          val currentLockout = lockManager.remainingLockoutSeconds()
+          if (currentLockout > 0) {
+            lockoutSeconds = currentLockout
+            enteredPin = ""
+            showError = true
+            return@Button
+          }
+          if (lockManager.verifyPinForSensitiveAction(enteredPin, onVerified)) {
+            enteredPin = ""
+            showError = false
+          } else {
+            enteredPin = ""
+            showError = true
+            lockoutSeconds = lockManager.remainingLockoutSeconds()
+          }
+        },
+        enabled = lockoutSeconds <= 0 && enteredPin.length >= 4,
+        colors =
+          ButtonDefaults.buttonColors(
+            containerColor = palette.goldAccent,
+            contentColor = SankalanTokens.Walnut900,
+          ),
+        modifier = Modifier.minimumInteractiveComponentSize().testTag("verify_lock_confirm_btn"),
+      ) {
+        Text(strings.confirm)
       }
     },
     dismissButton = {

@@ -12,6 +12,7 @@ import com.example.features.insights.GlobalLibrarySearch
 import com.example.features.insights.GlobalSearchHit
 import com.example.features.insights.MoodTrackerAggregator
 import com.example.features.security.AppLockManager
+import com.example.features.security.AppLockSessionGuard
 import com.example.features.security.PinHasher
 import com.example.features.studio.ALL_STUDIO_ASSETS
 import com.example.features.studio.ASSET_PACK_1
@@ -266,5 +267,46 @@ class InsightsSearchMoodAndLockTest {
     assertNotNull(upgradedAlgo)
     assertTrue(upgradedAlgo!!.startsWith("pbkdf2_"))
     assertTrue(lockManager.verifyPin("7890"))
+  }
+
+  @Test
+  fun `sensitive action verification requires valid PIN and respects active cooldown`() {
+    var fakeNowMs = 5_000_000L
+    val lockManager = AppLockManager(context) { fakeNowMs }
+    assertTrue(lockManager.setPin("2468"))
+
+    var callbackCount = 0
+    assertFalse(lockManager.verifyPinForSensitiveAction("1111") { callbackCount++ })
+    assertEquals(0, callbackCount)
+
+    // 4 more failed attempts -> 5th attempt triggers cooldown
+    repeat(4) {
+      assertFalse(lockManager.verifyPinForSensitiveAction("1111") { callbackCount++ })
+    }
+    assertEquals(0, callbackCount)
+    assertTrue(lockManager.remainingLockoutSeconds() > 0)
+
+    // Even valid PIN cannot invoke sensitive callback during cooldown
+    assertFalse(lockManager.verifyPinForSensitiveAction("2468") { callbackCount++ })
+    assertEquals(0, callbackCount)
+
+    // Advance past cooldown -> valid PIN invokes callback once
+    fakeNowMs += 31_000L
+    assertTrue(lockManager.verifyPinForSensitiveAction("2468") { callbackCount++ })
+    assertEquals(1, callbackCount)
+  }
+
+  @Test
+  fun `app lock session guard suppresses exactly one ON_STOP and clears cleanly on resume`() {
+    AppLockSessionGuard.clearSkipOnResume()
+    assertFalse(AppLockSessionGuard.consumeSkipOnStop())
+
+    AppLockSessionGuard.skipNextBackgroundRelock()
+    assertTrue(AppLockSessionGuard.consumeSkipOnStop())
+    assertFalse("Suppression must be single-use", AppLockSessionGuard.consumeSkipOnStop())
+
+    AppLockSessionGuard.skipNextBackgroundRelock()
+    AppLockSessionGuard.clearSkipOnResume()
+    assertFalse("Resume must clear any pending unconsumed suppression", AppLockSessionGuard.consumeSkipOnStop())
   }
 }

@@ -2,6 +2,7 @@ package com.example.features.calendar
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import com.example.features.security.AppLockSessionGuard
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -271,7 +272,10 @@ fun CalendarScreen(
             }
 
             OutlinedButton(
-              onClick = { exportIcsLauncher.launch("sankalan_journal_schedule.ics") },
+              onClick = {
+                AppLockSessionGuard.skipNextBackgroundRelock()
+                exportIcsLauncher.launch("sankalan_journal_schedule.ics")
+              },
               border = BorderStroke(1.dp, palette.borderGold),
               shape = MaterialTheme.shapes.small,
               modifier = Modifier.minimumInteractiveComponentSize().testTag("calendar_export_ics_btn"),

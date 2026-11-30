@@ -3,6 +3,7 @@ package com.example.features.studio
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import com.example.features.security.AppLockSessionGuard
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -246,6 +247,7 @@ fun StudioScreen(
             )
             OutlinedButton(
               onClick = {
+                AppLockSessionGuard.skipNextBackgroundRelock()
                 pickAssetLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
               },
               border = BorderStroke(1.dp, palette.borderGold),

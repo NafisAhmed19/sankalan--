@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.core.cloud.CloudAccountAndFeedbackRepository
 import com.example.core.cloud.FeedbackCategory
 import com.example.core.cloud.FeedbackEntry
 import com.example.core.cloud.OperationType
@@ -60,6 +61,7 @@ class CloudModelsAndRulesParityTest {
       assertTrue(s.feedbackSectionTitle.isNotBlank())
       assertTrue(s.feedbackCommentsTitle.isNotBlank())
       assertTrue(s.feedbackScrollHint.isNotBlank())
+      assertTrue(s.feedbackPrivacyNotice.isNotBlank())
     }
   }
 
@@ -76,5 +78,25 @@ class CloudModelsAndRulesParityTest {
     assertFalse(payload.contains("uid_secret_123"))
     assertFalse(payload.contains("\"email\""))
     assertFalse(payload.contains("\"providerInfo\""))
+  }
+
+  @Test
+  fun `stage 5 feedback author resolver falls back to Sankalan Reader instead of email handle`() {
+    assertEquals(
+      "Sankalan Reader",
+      CloudAccountAndFeedbackRepository.resolveSafeFeedbackAuthorName("", null),
+    )
+    assertEquals(
+      "Sankalan Reader",
+      CloudAccountAndFeedbackRepository.resolveSafeFeedbackAuthorName("   ", "   "),
+    )
+    assertEquals(
+      "Nafis Ahmed",
+      CloudAccountAndFeedbackRepository.resolveSafeFeedbackAuthorName("", "Nafis Ahmed"),
+    )
+    assertEquals(
+      "Custom Pen Name",
+      CloudAccountAndFeedbackRepository.resolveSafeFeedbackAuthorName("Custom Pen Name", "Ignored"),
+    )
   }
 }

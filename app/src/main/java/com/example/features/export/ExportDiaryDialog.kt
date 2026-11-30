@@ -3,6 +3,7 @@ package com.example.features.export
 import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import com.example.features.security.AppLockSessionGuard
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -88,6 +89,7 @@ fun ExportDiaryDialog(
   fun launchSave(mode: PendingExportMode, launcher: androidx.activity.result.ActivityResultLauncher<String>, ext: String) {
     pendingMode = mode
     statusMessage = null
+    AppLockSessionGuard.skipNextBackgroundRelock()
     launcher.launch("${safeBaseName}.$ext")
   }
 

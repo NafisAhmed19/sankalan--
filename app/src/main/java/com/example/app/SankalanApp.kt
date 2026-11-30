@@ -1,11 +1,19 @@
 package com.example.app
 
+import android.Manifest
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.os.Build
+import android.view.WindowManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -64,7 +72,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -81,15 +92,22 @@ import com.example.core.data.SettingsRepository
 import com.example.core.i18n.LocalStrings
 import com.example.core.i18n.SankalanStrings
 import com.example.core.i18n.stringsFor
+import com.example.core.model.AppLanguage
 import com.example.core.model.AppSettings
 import com.example.core.model.DiaryWithPages
 import com.example.core.model.Page
+import com.example.core.model.SaveStatus
 import com.example.features.auth.AuthScreen
 import com.example.features.auth.CloudAuthAndFeedbackViewModel
 import com.example.features.auth.CloudUiState
 import com.example.features.auth.authStateFlow
 import com.example.features.auth.onGoogleSignInClicked
 import com.example.features.auth.signOutFromCloud
+import com.example.features.backup.DriveRestoreOutcome
+import com.example.features.backup.DriveSyncNotifier
+import com.example.features.backup.DriveSyncOutcome
+import com.example.features.backup.DriveSyncScheduler
+import com.example.features.backup.GoogleDriveBackupSyncManager
 import com.example.features.bookshelf.ArchiveScreen
 import com.example.features.bookshelf.BookCoverInspectionDialog
 import com.example.features.bookshelf.BookshelfScreen
@@ -105,6 +123,7 @@ import com.example.features.pagemanager.PageManagerSheet
 import com.example.features.reading.ReadingModeScreen
 import com.example.features.security.AppLockGateOverlay
 import com.example.features.security.AppLockManager
+import com.example.features.security.AppLockSessionGuard
 import com.example.features.settings.SettingsScreen
 import com.example.features.shell.HomeScreen
 import com.example.features.studio.StickerCutoutEditorDialog
@@ -126,8 +145,10 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import java.io.File
 import java.util.Calendar
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
@@ -204,7 +225,10 @@ private val RailTabs =
   )
 
 @Composable
-fun SankalanApp() {
+fun SankalanApp(
+  driveSyncPromptTrigger: Int = 0,
+  onConsumeDriveSyncPrompt: () -> Unit = {},
+) {
   val context = LocalContext.current
   val settingsRepo = remember(context) { SettingsRepository(context.applicationContext) }
   val preAuthSettings by
@@ -265,6 +289,8 @@ fun SankalanApp() {
       currentUser = signedInUser,
       viewModel = mainViewModel,
       cloudViewModel = cloudViewModel,
+      driveSyncPromptTrigger = driveSyncPromptTrigger,
+      onConsumeDriveSyncPrompt = onConsumeDriveSyncPrompt,
     )
   }
 }
@@ -274,6 +300,8 @@ private fun AuthenticatedSankalanShell(
   currentUser: FirebaseUser,
   viewModel: MainViewModel,
   cloudViewModel: CloudAuthAndFeedbackViewModel,
+  driveSyncPromptTrigger: Int = 0,
+  onConsumeDriveSyncPrompt: () -> Unit = {},
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val settings = uiState.settings
@@ -300,7 +328,7 @@ private fun AuthenticatedSankalanShell(
   var deleteTarget by remember { mutableStateOf<DiaryWithPages?>(null) }
   var exportTarget by remember { mutableStateOf<Pair<DiaryWithPages, Page?>?>(null) }
   var pendingStudioStickerTarget by remember { mutableStateOf<Triple<Bitmap, UserUploadedAsset?, () -> Unit>?>(null) }
-  var isSessionUnlocked by rememberSaveable { mutableStateOf(false) }
+  val isSessionUnlocked by viewModel.isAppSessionUnlocked.collectAsStateWithLifecycle()
   var previousLockState by remember { mutableStateOf<Boolean?>(null) }
   var pendingStartupUpdate by remember { mutableStateOf<UpdateReleaseManifest?>(null) }
   var hasCheckedStartupUpdate by rememberSaveable { mutableStateOf(false) }
@@ -309,13 +337,214 @@ private fun AuthenticatedSankalanShell(
     if (uiState.isLoaded) {
       if (previousLockState == false && settings.lockEnabled) {
         // User just enabled App Lock in Settings: keep current active session unlocked.
-        isSessionUnlocked = true
+        viewModel.unlockAppSession()
       }
       previousLockState = settings.lockEnabled
     }
   }
 
+  val lifecycleOwner = LocalLifecycleOwner.current
+  DisposableEffect(lifecycleOwner, settings.lockEnabled) {
+    val observer = LifecycleEventObserver { _, event ->
+      when (event) {
+        Lifecycle.Event.ON_STOP -> {
+          if (settings.lockEnabled && lockManager.hasPin() && !AppLockSessionGuard.consumeSkipOnStop()) {
+            viewModel.lockAppSessionOnBackground()
+          }
+        }
+        Lifecycle.Event.ON_RESUME -> {
+          AppLockSessionGuard.clearSkipOnResume()
+        }
+        else -> Unit
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+
+  val shouldSecureWindow = uiState.isLoaded && settings.lockEnabled && lockManager.hasPin()
+  DisposableEffect(shouldSecureWindow) {
+    val window = context.findActivity()?.window
+    if (shouldSecureWindow) {
+      window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    } else {
+      window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+    onDispose {
+      window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+  }
+
   val updateScope = rememberCoroutineScope()
+  var isDriveSyncing by remember { mutableStateOf(false) }
+  var driveStatusBanner by remember { mutableStateOf<String?>(null) }
+  var pendingDriveAfterConsent by remember { mutableStateOf<((String) -> Unit)?>(null) }
+  var pendingDriveToggleEnableAfterNotif by remember { mutableStateOf(false) }
+
+  val driveConsentLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+      val action = pendingDriveAfterConsent
+      pendingDriveAfterConsent = null
+      val token =
+        if (result.resultCode == Activity.RESULT_OK) {
+          GoogleDriveBackupSyncManager.extractAccessTokenFromConsentResult(context, result.data)
+        } else {
+          null
+        }
+      if (token != null && action != null) {
+        action(token)
+      } else {
+        isDriveSyncing = false
+        driveStatusBanner = strings.driveSyncNeedsPermissionMsg
+        updateScope.launch { viewModel.recordDriveSyncResult(0L, "needs_permission") }
+      }
+    }
+
+  fun launchDriveSync(
+    interactiveConsent: Boolean,
+    providedToken: String? = null,
+    enableAutoSyncOnSuccess: Boolean = false,
+    onFeedback: ((String) -> Unit)? = null,
+  ) {
+    if (isDriveSyncing && providedToken == null) return
+    isDriveSyncing = true
+    updateScope.launch {
+      val diaries = viewModel.getAllDiariesOnce()
+      when (
+        val outcome =
+          GoogleDriveBackupSyncManager.syncDiariesToDrive(
+            context = context,
+            diaries = diaries,
+            providedAccessToken = providedToken,
+          )
+      ) {
+        is DriveSyncOutcome.Success -> {
+          isDriveSyncing = false
+          DriveSyncNotifier.cancelPermissionNotification(context)
+          viewModel.recordDriveSyncResult(outcome.syncedAtMs, "synced")
+          if (enableAutoSyncOnSuccess) {
+            viewModel.setDriveAutoSyncEnabledSuspend(true)
+            DriveSyncScheduler.schedulePeriodicSync(context)
+          }
+          driveStatusBanner = strings.driveSyncSuccessMsg
+          onFeedback?.invoke(strings.driveSyncSuccessMsg)
+        }
+        is DriveSyncOutcome.NeedsConsent -> {
+          if (interactiveConsent) {
+            pendingDriveAfterConsent = { grantedToken ->
+              launchDriveSync(
+                interactiveConsent = false,
+                providedToken = grantedToken,
+                enableAutoSyncOnSuccess = enableAutoSyncOnSuccess,
+                onFeedback = onFeedback,
+              )
+            }
+            AppLockSessionGuard.skipNextBackgroundRelock()
+            runCatching {
+              driveConsentLauncher.launch(IntentSenderRequest.Builder(outcome.intentSender).build())
+            }.onFailure {
+              pendingDriveAfterConsent = null
+              isDriveSyncing = false
+              driveStatusBanner = strings.driveSyncFailedMsg
+              onFeedback?.invoke(strings.driveSyncFailedMsg)
+            }
+          } else {
+            isDriveSyncing = false
+            viewModel.recordDriveSyncResult(0L, "needs_permission")
+            DriveSyncNotifier.showPermissionNeededNotification(
+              context = context,
+              isBangla = settings.language == AppLanguage.BN_BD,
+            )
+            driveStatusBanner = strings.driveSyncNeedsPermissionMsg
+            onFeedback?.invoke(strings.driveSyncNeedsPermissionMsg)
+          }
+        }
+        is DriveSyncOutcome.NoInternet -> {
+          isDriveSyncing = false
+          driveStatusBanner = strings.driveSyncNoInternetMsg
+          onFeedback?.invoke(strings.driveSyncNoInternetMsg)
+        }
+        is DriveSyncOutcome.Empty -> {
+          isDriveSyncing = false
+        }
+        is DriveSyncOutcome.Failed -> {
+          isDriveSyncing = false
+          viewModel.recordDriveSyncResult(0L, "error")
+          driveStatusBanner = strings.driveSyncFailedMsg
+          onFeedback?.invoke(strings.driveSyncFailedMsg)
+        }
+      }
+    }
+  }
+
+  fun launchDriveRestore(
+    providedToken: String? = null,
+    onArchiveReady: (File) -> Unit,
+    onFeedback: (String) -> Unit,
+  ) {
+    if (isDriveSyncing && providedToken == null) return
+    isDriveSyncing = true
+    updateScope.launch {
+      val tempFile = File(context.cacheDir, "drive_restore_${System.currentTimeMillis()}.sankalan")
+      when (
+        val outcome =
+          GoogleDriveBackupSyncManager.downloadLatestBackupFromDrive(
+            context = context,
+            destFile = tempFile,
+            providedAccessToken = providedToken,
+          )
+      ) {
+        is DriveRestoreOutcome.Downloaded -> {
+          isDriveSyncing = false
+          DriveSyncNotifier.cancelPermissionNotification(context)
+          onArchiveReady(outcome.archiveFile)
+        }
+        is DriveRestoreOutcome.NeedsConsent -> {
+          tempFile.delete()
+          pendingDriveAfterConsent = { grantedToken ->
+            launchDriveRestore(
+              providedToken = grantedToken,
+              onArchiveReady = onArchiveReady,
+              onFeedback = onFeedback,
+            )
+          }
+          AppLockSessionGuard.skipNextBackgroundRelock()
+          runCatching {
+            driveConsentLauncher.launch(IntentSenderRequest.Builder(outcome.intentSender).build())
+          }.onFailure {
+            pendingDriveAfterConsent = null
+            isDriveSyncing = false
+            onFeedback(strings.driveSyncFailedMsg)
+          }
+        }
+        is DriveRestoreOutcome.NotFound -> {
+          tempFile.delete()
+          isDriveSyncing = false
+          onFeedback(strings.driveSyncNotFoundMsg)
+        }
+        is DriveRestoreOutcome.NoInternet -> {
+          tempFile.delete()
+          isDriveSyncing = false
+          onFeedback(strings.driveSyncNoInternetMsg)
+        }
+        is DriveRestoreOutcome.Failed -> {
+          tempFile.delete()
+          isDriveSyncing = false
+          onFeedback(strings.driveSyncFailedMsg)
+        }
+      }
+    }
+  }
+
+  val driveNotifPermLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+      if (pendingDriveToggleEnableAfterNotif) {
+        pendingDriveToggleEnableAfterNotif = false
+        viewModel.setDriveAutoSyncEnabled(true)
+        DriveSyncScheduler.schedulePeriodicSync(context)
+        launchDriveSync(interactiveConsent = true, enableAutoSyncOnSuccess = true)
+      }
+    }
 
   LaunchedEffect(uiState.isLoaded) {
     if (uiState.isLoaded) {
@@ -323,20 +552,64 @@ private fun AuthenticatedSankalanShell(
     }
   }
 
+  LaunchedEffect(uiState.isLoaded, settings.driveAutoSyncEnabled) {
+    if (!uiState.isLoaded) return@LaunchedEffect
+    if (settings.driveAutoSyncEnabled) {
+      DriveSyncScheduler.schedulePeriodicSync(context)
+      if (System.currentTimeMillis() - settings.driveLastSyncedAtMs > 15L * 60L * 1000L) {
+        launchDriveSync(interactiveConsent = false, enableAutoSyncOnSuccess = true)
+      }
+    } else {
+      DriveSyncScheduler.cancelPeriodicSync(context)
+      if (!settings.drivePromptNotifiedOnce && DriveSyncNotifier.hasNotificationPermission(context)) {
+        DriveSyncNotifier.showPermissionNeededNotification(
+          context = context,
+          isBangla = settings.language == AppLanguage.BN_BD,
+          isFirstTimeOffer = true,
+        )
+        viewModel.markDrivePromptNotifiedOnce()
+      }
+    }
+  }
+
+  LaunchedEffect(uiState.saveStatus, settings.driveAutoSyncEnabled, uiState.isLoaded) {
+    if (uiState.isLoaded && settings.driveAutoSyncEnabled && uiState.saveStatus == SaveStatus.Saved) {
+      delay(12_000L)
+      launchDriveSync(interactiveConsent = false, enableAutoSyncOnSuccess = true)
+    }
+  }
+
+  LaunchedEffect(driveSyncPromptTrigger, uiState.isLoaded, isSessionUnlocked) {
+    val unlocked = !settings.lockEnabled || !lockManager.hasPin() || isSessionUnlocked
+    if (driveSyncPromptTrigger > 0 && uiState.isLoaded && unlocked) {
+      onConsumeDriveSyncPrompt()
+      launchDriveSync(interactiveConsent = true, enableAutoSyncOnSuccess = true)
+    }
+  }
+
   // Run automatic update check at launch AND automatically when internet connects later
-  DisposableEffect(uiState.isLoaded, settings.githubUpdateRepo) {
+  DisposableEffect(uiState.isLoaded, settings.githubUpdateRepo, settings.isCustomUpdateRepoConfirmed) {
     if (!uiState.isLoaded) {
       return@DisposableEffect onDispose {}
     }
+
+    val effectiveAutoRepo =
+      AppUpdateChecker.resolveEffectiveAutoUpdateRepo(
+        repoOrUrl = settings.githubUpdateRepo,
+        isCustomConfirmed = settings.isCustomUpdateRepoConfirmed,
+      )
+    val allowCustomHost =
+      settings.isCustomUpdateRepoConfirmed && !AppUpdateChecker.isOfficialRepo(effectiveAutoRepo)
 
     fun runAutoUpdateCheck() {
       updateScope.launch(Dispatchers.Main) {
         if (hasCheckedStartupUpdate) return@launch
         val res =
           AppUpdateChecker.checkForUpdates(
-            repoOrUrl = settings.githubUpdateRepo,
+            repoOrUrl = effectiveAutoRepo,
             currentVersionCode = BuildConfig.VERSION_CODE,
             currentVersionName = BuildConfig.VERSION_NAME,
+            allowCustomUnpinnedHost = allowCustomHost,
           )
         if (res is UpdateCheckResult.UpdateAvailable) {
           hasCheckedStartupUpdate = true
@@ -345,6 +618,7 @@ private fun AuthenticatedSankalanShell(
             context = context,
             release = res.release,
             isBangla = settings.language == com.example.core.model.AppLanguage.BN_BD,
+            allowCustomHost = allowCustomHost,
           )
         } else if (res is UpdateCheckResult.UpToDate) {
           hasCheckedStartupUpdate = true
@@ -627,7 +901,6 @@ private fun AuthenticatedSankalanShell(
                   val resolvedAuthorName =
                     profileData?.displayName?.takeIf { it.isNotBlank() }
                       ?: currentUser.displayName?.takeIf { it.isNotBlank() }
-                      ?: currentUser.email?.substringBefore('@')?.takeIf { it.isNotBlank() }
                       ?: "Sankalan Reader"
                   SettingsScreen(
                     settings = settings,
@@ -695,8 +968,50 @@ private fun AuthenticatedSankalanShell(
                     onReminderTimeChange = { h, m -> viewModel.setReminderTime(h, m) },
                     onLockEnabledChange = { viewModel.setLockEnabled(it) },
                     onGithubUpdateRepoChange = { viewModel.setGithubUpdateRepo(it) },
+                    onConfirmCustomUpdateRepo = { viewModel.setCustomUpdateRepoConfirmed(it) },
                     onExportBackupSuspend = { viewModel.getAllDiariesOnce() },
+                    onInspectBackupConflictsSuspend = { list -> viewModel.inspectBackupConflicts(list) },
                     onRestoreBackupSuspend = { list -> viewModel.restoreBackupDiaries(list) },
+                    onRestoreBackupWithStrategySuspend = { list, strategy ->
+                      viewModel.restoreBackupDiaries(list, strategy)
+                    },
+                    isDriveSyncing = isDriveSyncing,
+                    driveSyncFeedback = driveStatusBanner,
+                    onToggleDriveAutoSync = { enable ->
+                      if (enable) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                          !DriveSyncNotifier.hasNotificationPermission(context)
+                        ) {
+                          pendingDriveToggleEnableAfterNotif = true
+                          AppLockSessionGuard.skipNextBackgroundRelock()
+                          driveNotifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                          viewModel.setDriveAutoSyncEnabled(true)
+                          DriveSyncScheduler.schedulePeriodicSync(context)
+                          DriveSyncNotifier.showPermissionNeededNotification(
+                            context = context,
+                            isBangla = settings.language == AppLanguage.BN_BD,
+                          )
+                          launchDriveSync(interactiveConsent = true, enableAutoSyncOnSuccess = true)
+                        }
+                      } else {
+                        viewModel.setDriveAutoSyncEnabled(false)
+                        DriveSyncScheduler.cancelPeriodicSync(context)
+                      }
+                    },
+                    onSyncToDriveNow = { onStatus ->
+                      launchDriveSync(
+                        interactiveConsent = true,
+                        enableAutoSyncOnSuccess = true,
+                        onFeedback = onStatus,
+                      )
+                    },
+                    onRestoreFromDriveNow = { onArchiveReady, onFeedback ->
+                      launchDriveRestore(
+                        onArchiveReady = onArchiveReady,
+                        onFeedback = onFeedback,
+                      )
+                    },
                     onReplayWelcome = { viewModel.replayWelcome() },
                   )
                 }
@@ -811,7 +1126,15 @@ private fun AuthenticatedSankalanShell(
               saveStatus = uiState.saveStatus,
               onRetrySave = { viewModel.retryLastSave() },
               onPersistPage = { updatedPage ->
-                viewModel.savePageChanges(editDiaryId, updatedPage)
+                viewModel.savePageChanges(editDiaryId, updatedPage, pruneRemovedMedia = false)
+              },
+              onFinalizePage = { finalPage, sessionPaths ->
+                viewModel.savePageChanges(
+                  diaryId = editDiaryId,
+                  updatedPage = finalPage,
+                  pruneRemovedMedia = true,
+                  extraCandidateMediaPaths = sessionPaths,
+                )
               },
               onDismiss = { editingTarget = null },
             )
@@ -889,9 +1212,13 @@ private fun AuthenticatedSankalanShell(
           !uiState.showWelcome &&
           (!settings.lockEnabled || !lockManager.hasPin() || isSessionUnlocked)
         ) {
+          val release = pendingStartupUpdate!!
           UpdateAvailableDialog(
-            release = pendingStartupUpdate!!,
+            release = release,
             language = settings.language,
+            allowCustomHost =
+              !AppUpdateChecker.isTrustedGithubUrl(release.downloadUrl) &&
+                settings.isCustomUpdateRepoConfirmed,
             onDismiss = { pendingStartupUpdate = null },
           )
         }
@@ -899,7 +1226,7 @@ private fun AuthenticatedSankalanShell(
         if (settings.lockEnabled && lockManager.hasPin() && !isSessionUnlocked && !uiState.showWelcome) {
           AppLockGateOverlay(
             numeralStyle = settings.numeralStyle,
-            onUnlocked = { isSessionUnlocked = true },
+            onUnlocked = { viewModel.unlockAppSession() },
           )
         }
 
@@ -921,3 +1248,10 @@ private fun AuthenticatedSankalanShell(
     }
   }
 }
+
+private tailrec fun Context.findActivity(): Activity? =
+  when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+  }

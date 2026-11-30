@@ -16,6 +16,7 @@ import android.text.TextPaint
 import androidx.annotation.ColorInt
 import androidx.core.content.res.ResourcesCompat
 import com.example.R
+import com.example.core.data.MediaStorageCleaner
 import com.example.core.i18n.formatDigits
 import com.example.core.model.CanvasElement
 import com.example.core.model.Diary
@@ -516,9 +517,9 @@ object DiaryExporter {
       }
 
       "image" -> {
-        val path = el.blobRef
-        if (!path.isNullOrBlank() && File(path).exists()) {
-          val bmp = BitmapFactory.decodeFile(path)
+        val safeFile = MediaStorageCleaner.resolveAllowedLocalMediaFileOrNull(context, el.blobRef)
+        if (safeFile != null) {
+          val bmp = BitmapFactory.decodeFile(safeFile.absolutePath)
           if (bmp != null) {
             val dest = RectF(0f, 0f, ew, eh)
             val frameInfo = CanvasPayloadCodec.decodeImageFrame(el.strokePointsJson)
@@ -604,8 +605,9 @@ object DiaryExporter {
       }
 
       "sticker" -> {
-        if (!el.blobRef.isNullOrBlank() && File(el.blobRef).exists()) {
-          val bmp = BitmapFactory.decodeFile(el.blobRef)
+        val safeStickerFile = MediaStorageCleaner.resolveAllowedLocalMediaFileOrNull(context, el.blobRef)
+        if (safeStickerFile != null) {
+          val bmp = BitmapFactory.decodeFile(safeStickerFile.absolutePath)
           if (bmp != null) {
             canvas.drawBitmap(bmp, null, RectF(0f, 0f, ew, eh), Paint().apply { alpha = alphaInt })
             bmp.recycle()

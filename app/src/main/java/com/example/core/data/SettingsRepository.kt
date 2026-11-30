@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.core.model.AppLanguage
@@ -39,6 +40,11 @@ class SettingsRepository(private val context: Context) {
     val LOCK_ENABLED = booleanPreferencesKey("lock_enabled")
     val HAS_CHOSEN_INITIAL_LANGUAGE = booleanPreferencesKey("has_chosen_initial_language")
     val GITHUB_UPDATE_REPO = stringPreferencesKey("github_update_repo")
+    val CUSTOM_UPDATE_REPO_CONFIRMED = booleanPreferencesKey("custom_update_repo_confirmed")
+    val DRIVE_AUTO_SYNC_ENABLED = booleanPreferencesKey("drive_auto_sync_enabled")
+    val DRIVE_LAST_SYNCED_AT_MS = longPreferencesKey("drive_last_synced_at_ms")
+    val DRIVE_LAST_SYNC_STATUS = stringPreferencesKey("drive_last_sync_status")
+    val DRIVE_PROMPT_NOTIFIED_ONCE = booleanPreferencesKey("drive_prompt_notified_once")
   }
 
   val settingsFlow: Flow<AppSettings> =
@@ -63,6 +69,11 @@ class SettingsRepository(private val context: Context) {
           prefs[Keys.GITHUB_UPDATE_REPO]
             ?.takeUnless { it.isBlank() || it == "nrstech-dev/sankalan-releases" }
             ?: "NafisAhmed19/sankalan--",
+        isCustomUpdateRepoConfirmed = prefs[Keys.CUSTOM_UPDATE_REPO_CONFIRMED] ?: false,
+        driveAutoSyncEnabled = prefs[Keys.DRIVE_AUTO_SYNC_ENABLED] ?: false,
+        driveLastSyncedAtMs = prefs[Keys.DRIVE_LAST_SYNCED_AT_MS] ?: 0L,
+        driveLastSyncStatus = prefs[Keys.DRIVE_LAST_SYNC_STATUS] ?: "",
+        drivePromptNotifiedOnce = prefs[Keys.DRIVE_PROMPT_NOTIFIED_ONCE] ?: false,
       )
     }
 
@@ -127,6 +138,38 @@ class SettingsRepository(private val context: Context) {
   }
 
   suspend fun setGithubUpdateRepo(repo: String) {
-    context.settingsDataStore.edit { it[Keys.GITHUB_UPDATE_REPO] = repo.trim().ifEmpty { "NafisAhmed19/sankalan--" } }
+    val clean = repo.trim().ifEmpty { "NafisAhmed19/sankalan--" }
+    context.settingsDataStore.edit { prefs ->
+      if (prefs[Keys.GITHUB_UPDATE_REPO] != clean) {
+        prefs[Keys.CUSTOM_UPDATE_REPO_CONFIRMED] = false
+      }
+      prefs[Keys.GITHUB_UPDATE_REPO] = clean
+    }
+  }
+
+  suspend fun setCustomUpdateRepoConfirmed(confirmed: Boolean) {
+    context.settingsDataStore.edit { it[Keys.CUSTOM_UPDATE_REPO_CONFIRMED] = confirmed }
+  }
+
+  suspend fun setDriveAutoSyncEnabled(enabled: Boolean) {
+    context.settingsDataStore.edit { prefs ->
+      prefs[Keys.DRIVE_AUTO_SYNC_ENABLED] = enabled
+      if (enabled) {
+        prefs[Keys.DRIVE_PROMPT_NOTIFIED_ONCE] = true
+      }
+    }
+  }
+
+  suspend fun recordDriveSyncResult(syncedAtMs: Long, status: String) {
+    context.settingsDataStore.edit { prefs ->
+      if (syncedAtMs > 0L) {
+        prefs[Keys.DRIVE_LAST_SYNCED_AT_MS] = syncedAtMs
+      }
+      prefs[Keys.DRIVE_LAST_SYNC_STATUS] = status
+    }
+  }
+
+  suspend fun setDrivePromptNotifiedOnce(notified: Boolean) {
+    context.settingsDataStore.edit { it[Keys.DRIVE_PROMPT_NOTIFIED_ONCE] = notified }
   }
 }

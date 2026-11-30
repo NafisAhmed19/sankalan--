@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import com.example.core.data.MediaStorageCleaner
+import com.example.features.security.AppLockSessionGuard
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -170,6 +172,7 @@ fun CanvasEditorScreen(
   saveStatus: SaveStatus,
   onRetrySave: () -> Unit,
   onPersistPage: (Page) -> Unit,
+  onFinalizePage: (Page, Set<String>) -> Unit = { page, _ -> onPersistPage(page) },
   onDismiss: () -> Unit,
 ) {
   val strings = LocalStrings.current
@@ -183,6 +186,10 @@ fun CanvasEditorScreen(
 
   val voiceManager = remember(context) { VoiceNoteManager(context) }
   var playingVoiceElementId by remember { mutableStateOf<String?>(null) }
+  val sessionCreatedMediaPaths =
+    remember(initialPage.id) {
+      MediaStorageCleaner.extractManagedCanonicalPaths(context, initialPage.elements).toMutableSet()
+    }
   DisposableEffect(voiceManager) { onDispose { voiceManager.release() } }
 
   val history = remember(initialPage.id) { UndoRedoHistory(initialPage) }
@@ -354,6 +361,7 @@ fun CanvasEditorScreen(
       if (uri != null) {
         val localPath = copyPickedPhotoToInternalMedia(context, uri)
         if (localPath != null) {
+          sessionCreatedMediaPaths.add(localPath)
           pendingPhotoForCrop = localPath to null
         }
       }
@@ -373,7 +381,7 @@ fun CanvasEditorScreen(
     commitInlineEditingIfActive()
     voiceManager.release()
     playingVoiceElementId = null
-    onPersistPage(workingPage)
+    onFinalizePage(workingPage, sessionCreatedMediaPaths.toSet())
     onDismiss()
   }
 
@@ -428,6 +436,7 @@ fun CanvasEditorScreen(
       },
       onEditSelectedText = { el -> startInlineTextOnElement(el) },
       onPickPhotoClick = {
+        AppLockSessionGuard.skipNextBackgroundRelock()
         photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
       },
       onEditPhotoCrop = { el ->
@@ -485,6 +494,7 @@ fun CanvasEditorScreen(
         commitAndPersist(workingPage.copy(elements = workingPage.elements + el))
       },
       onPickUserUpload = {
+        AppLockSessionGuard.skipNextBackgroundRelock()
         pickUserAssetLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
       },
       onEditUserUpload = { upload ->
@@ -510,6 +520,7 @@ fun CanvasEditorScreen(
         }
       },
       onAttachVoiceNote = { filePath, durationSec ->
+        sessionCreatedMediaPaths.add(filePath)
         val el =
           CanvasElement(
             id = UUID.randomUUID().toString(),
@@ -1032,7 +1043,13 @@ fun CanvasEditorScreen(
     PhotoCropAndFrameDialog(
       photoFilePath = path,
       initialPayload = initialFrame,
-      onDismiss = { pendingPhotoForCrop = null },
+      onDismiss = {
+        if (editingImage == null && workingPage.elements.none { it.blobRef == path }) {
+          sessionCreatedMediaPaths.remove(path)
+          runCatching { java.io.File(path).delete() }
+        }
+        pendingPhotoForCrop = null
+      },
       onConfirm = { payload ->
         val encoded = CanvasPayloadCodec.encodeImageFrame(payload)
         val updatedElements =

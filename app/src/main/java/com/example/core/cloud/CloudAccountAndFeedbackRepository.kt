@@ -61,11 +61,10 @@ class CloudAccountAndFeedbackRepository(
       val uid = user.uid
       docPath = "$COLLECTION_USERS/$uid"
       val email = (user.email?.trim()?.takeIf { it.length in 3..160 }) ?: "user-$uid@gmail.com".take(160)
-      val fallbackName = email.substringBefore('@').ifBlank { "Sankalan User" }
       val candidateName =
         (displayNameOverride?.trim()?.takeIf { it.isNotEmpty() }
           ?: user.displayName?.trim()?.takeIf { it.isNotEmpty() }
-          ?: fallbackName).take(60)
+          ?: "Sankalan Reader").take(60)
       val photo = user.photoUrl?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.take(500)
 
       val docRef = db.collection(COLLECTION_USERS).document(uid)
@@ -174,11 +173,10 @@ class CloudAccountAndFeedbackRepository(
     return try {
       val uid = requireUserId()
       val safeAuthor =
-        authorName.trim()
-          .ifBlank { auth.currentUser?.displayName?.trim().orEmpty() }
-          .ifBlank { auth.currentUser?.email?.substringBefore('@')?.trim().orEmpty() }
-          .ifBlank { "Sankalan Reader" }
-          .take(60)
+        resolveSafeFeedbackAuthorName(
+          authorName = authorName,
+          firebaseDisplayName = auth.currentUser?.displayName,
+        )
       val safeMessage = message.trim()
       require(safeMessage.length in 1..500) { "Feedback message must be 1 to 500 characters." }
       val safeRating = rating.coerceIn(1, 5)
@@ -227,5 +225,14 @@ class CloudAccountAndFeedbackRepository(
     private const val COLLECTION_USERS = "users"
     private const val COLLECTION_FEEDBACK = "feedback"
     private const val STATUS_PUBLISHED = "published"
+
+    fun resolveSafeFeedbackAuthorName(
+      authorName: String,
+      firebaseDisplayName: String?,
+    ): String =
+      authorName.trim()
+        .ifBlank { firebaseDisplayName?.trim().orEmpty() }
+        .ifBlank { "Sankalan Reader" }
+        .take(60)
   }
 }

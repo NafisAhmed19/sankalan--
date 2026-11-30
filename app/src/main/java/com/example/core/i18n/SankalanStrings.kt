@@ -317,6 +317,9 @@ interface SankalanStrings {
   val appLockBiometricPromptTitle: String
   val appLockBiometricPromptSub: String
   val appLockWrongPin: String
+  val appLockVerifyCurrentTitle: String
+  val appLockVerifyToDisableDesc: String
+  val appLockVerifyToChangePinDesc: String
 
   // Step 10: Native PDF/PNG/JPEG/ZIP Export, .sankalan Backup & GitHub Releases Update Checker
   val exportDiaryTitle: String
@@ -334,6 +337,39 @@ interface SankalanStrings {
   val backupRestoreButton: String
   val backupRestoreSuccess: String
   val backupRestoreFailed: String
+  val backupProtectDialogTitle: String
+  val backupProtectDialogBody: String
+  val backupPassphraseHint: String
+  val backupPassphraseConfirmHint: String
+  val backupPassphraseTooShort: String
+  val backupPassphraseMismatch: String
+  val backupPassphraseLostWarning: String
+  val backupExportEncryptedBtn: String
+  val backupExportPlaintextBtn: String
+  val backupEnterPassphraseTitle: String
+  val backupEnterPassphraseDesc: String
+  val backupWrongPassphraseMsg: String
+  val backupDecryptButton: String
+  val backupRestorePreviewTitle: String
+  val backupRestoreSummaryFormat: String
+  val backupRestoreConflictWarning: String
+  val backupRestoreKeepCopiesBtn: String
+  val backupRestoreReplaceBtn: String
+  val driveSyncSectionTitle: String
+  val driveSyncToggleLabel: String
+  val driveSyncToggleDesc: String
+  val driveSyncNowBtn: String
+  val driveSyncRestoreBtn: String
+  val driveSyncInProgressLabel: String
+  val driveSyncSuccessMsg: String
+  val driveSyncNeedsPermissionMsg: String
+  val driveSyncNotFoundMsg: String
+  val driveSyncFailedMsg: String
+  val driveSyncNoInternetMsg: String
+  val driveSyncLastSyncedPrefix: String
+  val driveSyncLastNeverLabel: String
+  val driveSyncGrantPermissionBtn: String
+  val driveSyncStatusAuthorized: String
   val updateCheckerTitle: String
   val updateCheckNowButton: String
   val updateCheckingLabel: String
@@ -353,6 +389,15 @@ interface SankalanStrings {
   val updateNotifActiveBadge: String
   val updateCopyManifestBtn: String
   val updateManifestCopiedMsg: String
+  val updateOfficialSourceBadge: String
+  val updateCustomSourceWarning: String
+  val updateConfirmCustomSourceBtn: String
+  val updateResetOfficialSourceBtn: String
+  val updateCustomSourceConfirmedBadge: String
+  val updateApkSha256Label: String
+  val updateCopySha256Btn: String
+  val updateSha256CopiedMsg: String
+  val updateCustomSourceUnconfirmedErr: String
 
   // UX Polish: Inline on-paper typing, Word bar, Quick-Tool Orb, Multi-shelf & NRST.tech Owner Card
   val homeHeroTagline: String
@@ -421,6 +466,7 @@ interface SankalanStrings {
   val feedbackEmptyLabel: String
   val feedbackDeleteBtn: String
   val feedbackYouBadge: String
+  val feedbackPrivacyNotice: String
 
   // Smart Sticker Upload, Crop, Object Cutout & Die-Cut Border Editor
   val stickerEditorTitle: String
@@ -715,7 +761,7 @@ object StringsEn : SankalanStrings {
   override val highContrastDescription = "Boosts text and border contrast across dark and light surfaces."
   override val privacyAndStorageTitle = "Privacy & Local Storage"
   override val privacyAndStorageBody = "All journals, voice clips, and PIN hashes stay strictly offline on your device. No account or hidden telemetry exists."
-  override val appVersionLabel = "Sankalan-t · Version 1.0.2 (NRST.tech)"
+  override val appVersionLabel = "Sankalan-t · Version 1.0.3 (NRST.tech)"
 
   override val studioCatFlorals = "Florals (Pack 2)"
   override val studioCatEphemera = "Ephemera (Pack 3)"
@@ -755,6 +801,9 @@ object StringsEn : SankalanStrings {
   override val appLockBiometricPromptTitle = "Unlock Sankalan-ৎ"
   override val appLockBiometricPromptSub = "Verify with your device fingerprint or face unlock"
   override val appLockWrongPin = "Incorrect PIN. Please try again."
+  override val appLockVerifyCurrentTitle = "Verify Current Lock"
+  override val appLockVerifyToDisableDesc = "Enter your current PIN or use biometrics to turn off App Lock."
+  override val appLockVerifyToChangePinDesc = "Enter your current PIN or use biometrics before changing your PIN."
 
   override val exportDiaryTitle = "Export & Print Diary"
   override val exportPdfSingle = "Single-Page PDF (Crisp Text)"
@@ -771,6 +820,39 @@ object StringsEn : SankalanStrings {
   override val backupRestoreButton = "Restore from Backup (.sankalan)"
   override val backupRestoreSuccess = "Backup restored cleanly to your shelf."
   override val backupRestoreFailed = "Invalid or unreadable .sankalan backup archive."
+  override val backupProtectDialogTitle = "Backup Protection"
+  override val backupProtectDialogBody = "Encrypt your .sankalan backup with a passphrase so only you can restore it, or export an unencrypted v1 archive."
+  override val backupPassphraseHint = "Passphrase (min 4 characters)"
+  override val backupPassphraseConfirmHint = "Confirm passphrase"
+  override val backupPassphraseTooShort = "Use at least 4 characters for the passphrase."
+  override val backupPassphraseMismatch = "Passphrases do not match."
+  override val backupPassphraseLostWarning = "Sankalan-t does not store this passphrase. If forgotten, encrypted backups cannot be recovered."
+  override val backupExportEncryptedBtn = "Export Encrypted"
+  override val backupExportPlaintextBtn = "Unencrypted (v1)"
+  override val backupEnterPassphraseTitle = "Encrypted Backup"
+  override val backupEnterPassphraseDesc = "Enter the passphrase set when exporting this .sankalan backup."
+  override val backupWrongPassphraseMsg = "Incorrect passphrase or corrupted encrypted archive."
+  override val backupDecryptButton = "Unlock Backup"
+  override val backupRestorePreviewTitle = "Restore Backup?"
+  override val backupRestoreSummaryFormat = "Ready to restore %1\$d journal(s) and %2\$d page(s)."
+  override val backupRestoreConflictWarning = "Matching journal ID(s) already exist on this device. Import as separate copies to keep existing journals safe, or replace matching ones."
+  override val backupRestoreKeepCopiesBtn = "Import as Copies (Safe)"
+  override val backupRestoreReplaceBtn = "Replace Matching"
+  override val driveSyncSectionTitle = "Google Drive Auto-Sync"
+  override val driveSyncToggleLabel = "Auto-Sync Backup to Google Drive"
+  override val driveSyncToggleDesc = "Syncs your .sankalan backup directly via your signed-in Google account — works even without the Google Drive app installed."
+  override val driveSyncNowBtn = "Sync to Drive Now"
+  override val driveSyncRestoreBtn = "Restore from Drive"
+  override val driveSyncInProgressLabel = "Syncing with Google Drive…"
+  override val driveSyncSuccessMsg = "Google Drive backup synced cleanly."
+  override val driveSyncNeedsPermissionMsg = "Google Drive permission needed to sync your backups."
+  override val driveSyncNotFoundMsg = "No Sankalan-t backup found in this Google Drive yet."
+  override val driveSyncFailedMsg = "Unable to sync with Google Drive right now. Check connection or Google Play Services."
+  override val driveSyncNoInternetMsg = "No internet connection. Drive sync will retry when online."
+  override val driveSyncLastSyncedPrefix = "Last Drive sync:"
+  override val driveSyncLastNeverLabel = "Not synced yet"
+  override val driveSyncGrantPermissionBtn = "Allow Google Drive & Sync"
+  override val driveSyncStatusAuthorized = "Drive access active via Google account"
   override val updateCheckerTitle = "Free GitHub Releases Auto-Check"
   override val updateCheckNowButton = "Check for Updates"
   override val updateCheckingLabel = "Checking GitHub Releases…"
@@ -790,6 +872,15 @@ object StringsEn : SankalanStrings {
   override val updateNotifActiveBadge = "Auto update alerts active when online"
   override val updateCopyManifestBtn = "Copy version.json Template"
   override val updateManifestCopiedMsg = "version.json template copied!"
+  override val updateOfficialSourceBadge = "Official GitHub Release channel"
+  override val updateCustomSourceWarning = "Custom update source detected. Auto-updates remain pinned to the official Sankalan-t repository unless you confirm this URL."
+  override val updateConfirmCustomSourceBtn = "Confirm Custom Source"
+  override val updateResetOfficialSourceBtn = "Use Official"
+  override val updateCustomSourceConfirmedBadge = "Custom update source confirmed"
+  override val updateApkSha256Label = "Verified APK SHA-256"
+  override val updateCopySha256Btn = "Copy SHA-256"
+  override val updateSha256CopiedMsg = "APK SHA-256 copied!"
+  override val updateCustomSourceUnconfirmedErr = "Confirm the custom update source or reset to the official repo first."
 
   override val homeHeroTagline = "With the Memories of Your Life."
   override val editorInlineTextHint = "Tap paper & type directly here…"
@@ -856,6 +947,7 @@ object StringsEn : SankalanStrings {
   override val feedbackEmptyLabel = "No comments yet — be the first to leave feedback above!"
   override val feedbackDeleteBtn = "Delete"
   override val feedbackYouBadge = "You"
+  override val feedbackPrivacyNotice = "Comments show only your profile name (never your Gmail address) to signed-in Sankalan-t readers."
 
   override val stickerEditorTitle = "Smart Sticker Studio"
   override val stickerEditorSubtitle = "Crop, trace an object roughly with your finger, and let smart cutout + border polish it."
@@ -1149,7 +1241,7 @@ object StringsBnBd : SankalanStrings {
   override val highContrastDescription = "ডার্ক ও লাইট উভয় মোডে লেখা ও বর্ডারের স্পষ্টতা বাড়ায়।"
   override val privacyAndStorageTitle = "গোপনীয়তা ও লোকাল স্টোরেজ"
   override val privacyAndStorageBody = "আপনার সমস্ত ডায়েরি, ভয়েস নোট ও পিন কোড সম্পূর্ণ অফলাইনে নিজস্ব ডিভাইসে সুরক্ষিত থাকে।"
-  override val appVersionLabel = "সংকলন-ৎ · সংস্করণ ১.০.২ (NRST.tech)"
+  override val appVersionLabel = "সংকলন-ৎ · সংস্করণ ১.০.৩ (NRST.tech)"
 
   override val studioCatFlorals = "ফুল ও পাতা (প্যাক ২)"
   override val studioCatEphemera = "ইফেমেরা ও কাগজ (প্যাক ৩)"
@@ -1189,6 +1281,9 @@ object StringsBnBd : SankalanStrings {
   override val appLockBiometricPromptTitle = "সংকলন-ৎ আনলক করুন"
   override val appLockBiometricPromptSub = "ডায়েরি খুলতে ফিঙ্গারপ্রিন্ট বা ফেস আনলক দিন"
   override val appLockWrongPin = "পিন ভুল হয়েছে, আবার চেষ্টা করুন।"
+  override val appLockVerifyCurrentTitle = "বর্তমান লক যাচাই করুন"
+  override val appLockVerifyToDisableDesc = "অ্যাপ লক বন্ধ করতে বর্তমান পিন দিন অথবা বায়োমেট্রিক যাচাই করুন।"
+  override val appLockVerifyToChangePinDesc = "পিন পরিবর্তন করার আগে বর্তমান পিন বা বায়োমেট্রিক দিয়ে যাচাই করুন।"
 
   override val exportDiaryTitle = "PDF ও ছবি হিসেবে রপ্তানি"
   override val exportPdfSingle = "একক পৃষ্ঠা PDF (স্পষ্ট বাংলা ও ইংরেজি)"
@@ -1205,6 +1300,39 @@ object StringsBnBd : SankalanStrings {
   override val backupRestoreButton = "ব্যাকআপ থেকে ফিরিয়ে আনুন (.sankalan)"
   override val backupRestoreSuccess = "ব্যাকআপ থেকে সব ডায়েরি বইয়ের তাকে ফিরে এসেছে।"
   override val backupRestoreFailed = ".sankalan ব্যাকআপ ফাইলটি পড়া যায়নি।"
+  override val backupProtectDialogTitle = "ব্যাকআপ সুরক্ষা"
+  override val backupProtectDialogBody = "আপনার .sankalan ব্যাকআপ পাসওয়ার্ড দিয়ে এনক্রিপ্ট করে নিরাপদ রাখুন, অথবা পাসওয়ার্ড ছাড়া সাধারণ v1 ফরম্যাটে নিন।"
+  override val backupPassphraseHint = "পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর)"
+  override val backupPassphraseConfirmHint = "পাসওয়ার্ড আবার লিখুন"
+  override val backupPassphraseTooShort = "পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।"
+  override val backupPassphraseMismatch = "দুইবারের পাসওয়ার্ড মিলছে না।"
+  override val backupPassphraseLostWarning = "গুরুত্বপূর্ণ: আপনার পাসওয়ার্ড কোথাও সেভ থাকে না। ভুলে গেলে এনক্রিপ্টেড ব্যাকআপ আর খোলা যাবে না।"
+  override val backupExportEncryptedBtn = "এনক্রিপ্টেড এক্সপোর্ট"
+  override val backupExportPlaintextBtn = "পাসওয়ার্ড ছাড়া (v1)"
+  override val backupEnterPassphraseTitle = "এনক্রিপ্টেড ব্যাকআপ"
+  override val backupEnterPassphraseDesc = "এই .sankalan ব্যাকআপ তৈরির সময় দেওয়া পাসওয়ার্ডটি লিখুন।"
+  override val backupWrongPassphraseMsg = "পাসওয়ার্ড ভুল হয়েছে অথবা ব্যাকআপ ফাইলটি খোলা যায়নি।"
+  override val backupDecryptButton = "ব্যাকআপ খুলুন"
+  override val backupRestorePreviewTitle = "ব্যাকআপ রিস্টোর করবেন?"
+  override val backupRestoreSummaryFormat = "%1\$dটি ডায়েরি ও %2\$dটি পৃষ্ঠা রিস্টোর করার জন্য প্রস্তুত।"
+  override val backupRestoreConflictWarning = "এই ডিভাইসে মিল থাকা ডায়েরি আগে থেকেই আছে। বর্তমান ডায়েরি অক্ষত রাখতে আলাদা কপি হিসেবে আনুন, অথবা মিল থাকাগুলো বদলান।"
+  override val backupRestoreKeepCopiesBtn = "আলাদা কপি (নিরাপদ)"
+  override val backupRestoreReplaceBtn = "মিল থাকাগুলো বদলান"
+  override val driveSyncSectionTitle = "Google Drive অটো-সিঙ্ক"
+  override val driveSyncToggleLabel = "স্বয়ংক্রিয় Google Drive ব্যাকআপ সিঙ্ক"
+  override val driveSyncToggleDesc = "আপনার সাইন-ইন করা Gmail/Google অ্যাকাউন্ট দিয়েই .sankalan ব্যাকআপ সিঙ্ক করে—ফোনে Google Drive অ্যাপ না থাকলেও কাজ করবে।"
+  override val driveSyncNowBtn = "এখনই ড্রাইভে সিঙ্ক করুন"
+  override val driveSyncRestoreBtn = "ড্রাইভ থেকে রিস্টোর"
+  override val driveSyncInProgressLabel = "Google Drive-এ সিঙ্ক হচ্ছে…"
+  override val driveSyncSuccessMsg = "Google Drive ব্যাকআপ সফলভাবে সিঙ্ক হয়েছে।"
+  override val driveSyncNeedsPermissionMsg = "ব্যাকআপ সিঙ্ক করতে Google Drive-এর অনুমতি প্রয়োজন।"
+  override val driveSyncNotFoundMsg = "এই Google Drive-এ এখনো কোনো সংকলন-ৎ ব্যাকআপ পাওয়া যায়নি।"
+  override val driveSyncFailedMsg = "এই মুহূর্তে Google Drive সিঙ্ক করা যায়নি। ইন্টারনেট বা Google অ্যাকাউন্ট সংযোগ দেখুন।"
+  override val driveSyncNoInternetMsg = "ইন্টারনেট নেই। অনলাইন হলেই অটো-সিঙ্ক চেষ্টা করবে।"
+  override val driveSyncLastSyncedPrefix = "সর্বশেষ ড্রাইভ সিঙ্ক:"
+  override val driveSyncLastNeverLabel = "এখনো সিঙ্ক হয়নি"
+  override val driveSyncGrantPermissionBtn = "অনুমতি দিন ও সিঙ্ক করুন"
+  override val driveSyncStatusAuthorized = "Google অ্যাকাউন্টের মাধ্যমে ড্রাইভ অ্যাক্সেস যুক্ত"
   override val updateCheckerTitle = "ফ্রি GitHub Releases আপডেট চেকার"
   override val updateCheckNowButton = "নতুন আপডেট দেখুন"
   override val updateCheckingLabel = "নতুন সংস্করণ খোঁজা হচ্ছে…"
@@ -1224,6 +1352,15 @@ object StringsBnBd : SankalanStrings {
   override val updateNotifActiveBadge = "ইন্টারনেট থাকলে অটো-আপডেট নোটিফিকেশন চালু আছে"
   override val updateCopyManifestBtn = "version.json নমুনা কপি করুন"
   override val updateManifestCopiedMsg = "version.json নমুনা কপি হয়েছে!"
+  override val updateOfficialSourceBadge = "অফিশিয়াল GitHub Release চ্যানেল"
+  override val updateCustomSourceWarning = "কাস্টম আপডেট সোর্স দেওয়া হয়েছে। আপনি নিশ্চিত না করলে ব্যাকগ্রাউন্ড অটো-আপডেট শুধু অফিশিয়াল সংকলন-ৎ রিপোজিটরি থেকেই চেক করবে।"
+  override val updateConfirmCustomSourceBtn = "কাস্টম সোর্স নিশ্চিত করুন"
+  override val updateResetOfficialSourceBtn = "অফিশিয়াল দিন"
+  override val updateCustomSourceConfirmedBadge = "কাস্টম আপডেট সোর্স নিশ্চিত করা হয়েছে"
+  override val updateApkSha256Label = "APK SHA-256 যাচাই তথ্য"
+  override val updateCopySha256Btn = "SHA-256 কপি করুন"
+  override val updateSha256CopiedMsg = "APK SHA-256 কপি হয়েছে!"
+  override val updateCustomSourceUnconfirmedErr = "আগে কাস্টম আপডেট সোর্স নিশ্চিত করুন অথবা অফিশিয়াল রিপোজিটরিতে ফিরে যান।"
 
   override val homeHeroTagline = "আপনার জীবনের স্মৃতির সাথে"
   override val editorInlineTextHint = "কাগজের লাইনের ভেতরে সরাসরি লিখুন…"
@@ -1290,6 +1427,7 @@ object StringsBnBd : SankalanStrings {
   override val feedbackEmptyLabel = "এখনো কোনো কমেন্ট নেই — উপরের বারে প্রথম ফিডব্যাক দিন!"
   override val feedbackDeleteBtn = "মুছুন"
   override val feedbackYouBadge = "আপনি"
+  override val feedbackPrivacyNotice = "মতামতে কেবল আপনার প্রোফাইল নাম দেখা যাবে (আপনার Gmail ঠিকানা নয়), যা সাইন-ইন করা পাঠকেরা পড়তে পারবেন।"
 
   override val stickerEditorTitle = "স্মার্ট স্টিকার স্টুডিও"
   override val stickerEditorSubtitle = "ছবি ক্রপ করুন, হাত দিয়ে মোটামুটি অবজেক্ট ঘিরে দেখান — সফটওয়্যার সুন্দর মতো কেটে স্টিকার বর্ডার যোগ করবে।"

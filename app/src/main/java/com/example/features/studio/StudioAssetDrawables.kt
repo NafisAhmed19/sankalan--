@@ -40,18 +40,19 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.core.data.MediaStorageCleaner
 import com.example.core.model.CanvasElement
 import com.example.features.bookshelf.parseHexColor
 import com.example.features.editor.formatDurationMmSs
 import com.example.ui.theme.NotoSerifBengaliFontFamily
 import com.example.ui.theme.SankalanTokens
-import java.io.File
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -86,17 +87,30 @@ fun StudioAssetGraphic(
   modifier: Modifier = Modifier,
 ) {
   if (!blobRef.isNullOrBlank() && elementType != "voice") {
-    val model =
-      androidx.compose.runtime.remember(blobRef) {
-        val file = File(blobRef)
-        if (file.exists()) file else blobRef
+    val context = LocalContext.current
+    val safeFile =
+      androidx.compose.runtime.remember(blobRef, context) {
+        MediaStorageCleaner.resolveAllowedLocalMediaFileOrNull(context, blobRef)
       }
-    AsyncImage(
-      model = model,
-      contentDescription = labelText ?: "Uploaded sticker",
-      contentScale = ContentScale.Fit,
-      modifier = modifier.fillMaxSize(),
-    )
+    if (safeFile != null) {
+      AsyncImage(
+        model = safeFile,
+        contentDescription = labelText ?: "Uploaded sticker",
+        contentScale = ContentScale.Fit,
+        modifier = modifier.fillMaxSize(),
+      )
+    } else {
+      Box(
+        modifier = modifier.fillMaxSize().background(SankalanTokens.PaperShadow.copy(alpha = 0.55f)),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(
+          text = "✦",
+          color = SankalanTokens.Muted,
+          fontSize = 18.sp,
+        )
+      }
+    }
     return
   }
 

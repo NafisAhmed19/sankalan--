@@ -13,11 +13,17 @@ import com.example.core.model.PageBackground
 import com.example.core.model.ReadingLayout
 import com.example.features.export.BackupArchiveManager
 import com.example.features.export.DiaryExporter
+import com.example.core.data.MediaStorageCleaner
 import com.example.features.update.AppUpdateChecker
 import com.example.features.update.UpdateCheckResult
+import com.example.features.update.UpdateReleaseManifest
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.security.KeyPairGenerator
+import java.security.Signature
+import java.security.spec.ECGenParameterSpec
+import java.util.Base64
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -363,5 +369,308 @@ class ExportBackupAndUpdateTest {
     val restored = BackupArchiveManager.readFullBackup(context, ByteArrayInputStream(craftedZip.toByteArray()))
     val injectedEl = restored.single().pages.single().elements.single()
     assertEquals(null, injectedEl.blobRef)
+  }
+
+  @Test
+  fun `backup export strips soft-deleted trash pages completely from manifest`() {
+    val base = sampleDiaryWithBanglaConjuncts()
+    val deletedTrashPage =
+      Page(
+        id = "secret-deleted-page",
+        diaryId = base.diary.id,
+        order = 99,
+        title = "Secret Deleted Entry",
+        elements = listOf(CanvasElement(id = "del-txt", type = "text", text = "Top secret deleted draft")),
+        isDeleted = true,
+        deletedAt = 1_700_000_000_000L,
+      )
+    val dirtyDiary =
+      base.copy(
+        diary = base.diary.copy(pageIds = base.diary.pageIds + deletedTrashPage.id),
+        pages = base.pages + deletedTrashPage,
+        deletedPages = listOf(deletedTrashPage),
+      )
+
+    val out = ByteArrayOutputStream()
+    BackupArchiveManager.exportFullBackup(listOf(dirtyDiary), out)
+
+    var manifestJson = ""
+    ZipInputStream(ByteArrayInputStream(out.toByteArray())).use { zip ->
+      var entry = zip.nextEntry
+      while (entry != null) {
+        if (entry.name == "manifest.json") {
+          manifestJson = zip.readBytes().toString(Charsets.UTF_8)
+          break
+        }
+        zip.closeEntry()
+        entry = zip.nextEntry
+      }
+    }
+    assertTrue(manifestJson.isNotBlank())
+    assertFalse("Deleted page ID must not appear in backup manifest", manifestJson.contains("secret-deleted-page"))
+    assertFalse("Deleted page title must not appear in backup manifest", manifestJson.contains("Secret Deleted Entry"))
+    assertFalse("Deleted page text must not appear in backup manifest", manifestJson.contains("Top secret deleted draft"))
+  }
+
+  @Test
+  fun `encrypted v2 backup requires passphrase, rejects wrong passphrase, and restores media and Bangla text`() {
+    val srcMedia = File(context.cacheDir, "enc_voice_clip.m4a").apply {
+      writeBytes("ENCRYPTED_AUDIO_PAYLOAD_789".toByteArray())
+    }
+    val diary = sampleDiaryWithBanglaConjuncts(mediaFile = srcMedia)
+
+    val encryptedOut = ByteArrayOutputStream()
+    BackupArchiveManager.exportFullBackup(listOf(diary), encryptedOut, passphrase = "Sankalan#2026")
+    val encryptedFile = File(context.cacheDir, "encrypted_v2_test.sankalan").apply {
+      writeBytes(encryptedOut.toByteArray())
+    }
+
+    // Outer archive must only contain encrypted metadata + encrypted payload (no plaintext manifest)
+    val outerEntries = mutableListOf<String>()
+    ZipInputStream(encryptedFile.inputStream()).use { zip ->
+      var e = zip.nextEntry
+      while (e != null) {
+        outerEntries.add(e.name)
+        zip.closeEntry()
+        e = zip.nextEntry
+      }
+    }
+    assertTrue(outerEntries.contains("backup_meta.json"))
+    assertTrue(outerEntries.contains("payload.enc"))
+    assertFalse(outerEntries.contains("manifest.json"))
+
+    srcMedia.delete()
+
+    val missingPass = BackupArchiveManager.readBackupFile(context, encryptedFile, passphrase = null)
+    assertEquals(com.example.features.export.BackupReadOutcome.NeedsPassphrase(wrongPassphrase = false), missingPass)
+
+    val wrongPass = BackupArchiveManager.readBackupFile(context, encryptedFile, passphrase = "wrong-password")
+    assertEquals(com.example.features.export.BackupReadOutcome.NeedsPassphrase(wrongPassphrase = true), wrongPass)
+
+    val success = BackupArchiveManager.readBackupFile(context, encryptedFile, passphrase = "Sankalan#2026")
+    assertTrue(success is com.example.features.export.BackupReadOutcome.Success)
+    val ok = success as com.example.features.export.BackupReadOutcome.Success
+    assertTrue(ok.isEncrypted)
+    assertEquals(1, ok.diaries.size)
+    assertEquals(diary.diary.title, ok.diaries.single().diary.title)
+    val restoredVoice = ok.diaries.single().pages.first().elements.first { it.type == "voice" }
+    assertEquals("ENCRYPTED_AUDIO_PAYLOAD_789", File(restoredVoice.blobRef!!).readText())
+
+    // Plaintext v1 remains backward compatible and reports isEncrypted = false
+    val plainOut = ByteArrayOutputStream()
+    BackupArchiveManager.exportFullBackup(listOf(diary), plainOut, passphrase = null)
+    val plainFile = File(context.cacheDir, "plain_v1_test.sankalan").apply {
+      writeBytes(plainOut.toByteArray())
+    }
+    val plainOutcome = BackupArchiveManager.readBackupFile(context, plainFile, passphrase = null)
+    assertTrue(plainOutcome is com.example.features.export.BackupReadOutcome.Success)
+    assertFalse((plainOutcome as com.example.features.export.BackupReadOutcome.Success).isEncrypted)
+  }
+
+  @Test
+  fun `google drive backup sync manager validates drive IDs, builds metadata, and filters invalid entries`() {
+    assertTrue(com.example.features.backup.GoogleDriveBackupSyncManager.isValidDriveId("1A2b3C4d_5E-6f7G8h"))
+    assertFalse(com.example.features.backup.GoogleDriveBackupSyncManager.isValidDriveId("../etc/passwd"))
+    assertFalse(com.example.features.backup.GoogleDriveBackupSyncManager.isValidDriveId("abc"))
+
+    val folderMeta =
+      com.example.features.backup.GoogleDriveBackupSyncManager.buildDriveFileMetadataJson(
+        name = "Sankalan-t Backups",
+        mimeType = "application/vnd.google-apps.folder",
+      )
+    assertTrue(folderMeta.contains("Sankalan-t Backups"))
+    assertTrue(folderMeta.contains("application/vnd.google-apps.folder"))
+
+    val fileMeta =
+      com.example.features.backup.GoogleDriveBackupSyncManager.buildDriveFileMetadataJson(
+        name = "sankalan_auto_backup.sankalan",
+        parentFolderId = "folder_123456",
+      )
+    assertTrue(fileMeta.contains("folder_123456"))
+
+    val sampleListJson =
+      """
+      {
+        "files": [
+          {"id": "1GoodDriveFileId_99", "name": "sankalan_auto_backup.sankalan", "modifiedTime": "2026-11-27T10:00:00Z", "size": "4096"},
+          {"id": "../bad/id", "name": "malicious.sankalan"}
+        ]
+      }
+      """.trimIndent()
+    val parsed = com.example.features.backup.GoogleDriveBackupSyncManager.parseDriveFilesListJson(sampleListJson)
+    assertEquals(1, parsed.size)
+    assertEquals("1GoodDriveFileId_99", parsed.single().id)
+  }
+
+  @Test
+  fun `stage 3 update channel pinning enforces official repo fallback and github host verification`() {
+    assertTrue(AppUpdateChecker.isOfficialRepo("NafisAhmed19/sankalan--"))
+    assertTrue(AppUpdateChecker.isOfficialRepo("https://github.com/NafisAhmed19/sankalan--"))
+    assertTrue(AppUpdateChecker.isOfficialRepo("NafisAhmed19/sankalan-releases"))
+    assertFalse(AppUpdateChecker.isOfficialRepo("evil-org/sankalan-clone"))
+    assertFalse(AppUpdateChecker.isOfficialRepo("https://custom.example.org/version.json"))
+
+    // Unconfirmed custom repo must pin background auto-updates back to official repo
+    assertEquals(
+      AppUpdateChecker.TRUSTED_DEFAULT_REPO,
+      AppUpdateChecker.resolveEffectiveAutoUpdateRepo("https://custom.example.org/version.json", isCustomConfirmed = false),
+    )
+    // Confirmed custom repo is allowed once user explicitly confirms
+    assertEquals(
+      "https://custom.example.org/version.json",
+      AppUpdateChecker.resolveEffectiveAutoUpdateRepo("https://custom.example.org/version.json", isCustomConfirmed = true),
+    )
+
+    assertTrue(AppUpdateChecker.isTrustedGithubUrl("https://github.com/NafisAhmed19/sankalan--/releases/latest/download/sankalan-t.apk"))
+    assertTrue(AppUpdateChecker.isTrustedGithubUrl("https://objects.githubusercontent.com/github-production-release-asset/1234"))
+    assertFalse(AppUpdateChecker.isTrustedGithubUrl("https://evil-cdn.example.com/sankalan-t.apk"))
+
+    val unpinnedHostManifest =
+      """
+      {
+        "versionCode": 10,
+        "versionName": "2.0.0",
+        "downloadUrl": "https://evil-cdn.example.com/sankalan-t.apk"
+      }
+      """.trimIndent()
+    assertTrue(
+      AppUpdateChecker.parseUpdateManifest(
+        json = unpinnedHostManifest,
+        currentVersionCode = 3,
+        currentVersionName = "1.0.2",
+        requireTrustedGithubHost = true,
+      ) is UpdateCheckResult.Failed
+    )
+  }
+
+  @Test
+  fun `stage 3 update manifest validates sha256 digests and verifies ECDSA P-256 signatures`() {
+    val validSha = "a".repeat(64)
+    val badShaManifest =
+      """
+      {
+        "versionCode": 5,
+        "versionName": "1.1.0",
+        "downloadUrl": "https://github.com/NafisAhmed19/sankalan--/releases/latest/download/sankalan-t.apk",
+        "apkSha256": "not-a-valid-sha256"
+      }
+      """.trimIndent()
+    assertTrue(
+      AppUpdateChecker.parseUpdateManifest(badShaManifest, 3, "1.0.2") is UpdateCheckResult.Failed
+    )
+
+    // Generate EC P-256 keypair in test and sign canonical payload
+    val kpg = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }
+    val keyPair = kpg.generateKeyPair()
+    val pubKeyB64 = Base64.getEncoder().encodeToString(keyPair.public.encoded)
+
+    val manifestObj =
+      UpdateReleaseManifest(
+        versionCode = 5,
+        versionName = "1.1.0",
+        changelogEn = "Security update",
+        changelogBn = "নিরাপত্তা আপডেট",
+        downloadUrl = "https://github.com/NafisAhmed19/sankalan--/releases/latest/download/sankalan-t.apk",
+        apkSha256 = validSha,
+        signingCertSha256 = "b".repeat(64),
+        minSupportedVersionCode = 3,
+      )
+    val canonical = AppUpdateChecker.canonicalSigningPayload(manifestObj)
+    val sig =
+      Signature.getInstance("SHA256withECDSA").run {
+        initSign(keyPair.private)
+        update(canonical.toByteArray(Charsets.UTF_8))
+        Base64.getEncoder().encodeToString(sign())
+      }
+
+    val signedJson =
+      """
+      {
+        "versionCode": 5,
+        "versionName": "1.1.0",
+        "changelogEn": "Security update",
+        "changelogBn": "নিরাপত্তা আপডেট",
+        "downloadUrl": "https://github.com/NafisAhmed19/sankalan--/releases/latest/download/sankalan-t.apk",
+        "apkSha256": "$validSha",
+        "signingCertSha256": "${"b".repeat(64)}",
+        "minSupportedVersionCode": 3,
+        "signature": "$sig"
+      }
+      """.trimIndent()
+
+    val verifiedResult =
+      AppUpdateChecker.parseUpdateManifest(
+        json = signedJson,
+        currentVersionCode = 3,
+        currentVersionName = "1.0.2",
+        requireTrustedGithubHost = true,
+        pinnedPublicKeyB64 = pubKeyB64,
+      )
+    assertTrue(verifiedResult is UpdateCheckResult.UpdateAvailable)
+
+    // Tampering with apkSha256 or downloadUrl or versionCode must fail ECDSA verification
+    val tamperedShaJson = signedJson.replace(validSha, "c".repeat(64))
+    assertTrue(
+      AppUpdateChecker.parseUpdateManifest(
+        json = tamperedShaJson,
+        currentVersionCode = 3,
+        currentVersionName = "1.0.2",
+        requireTrustedGithubHost = true,
+        pinnedPublicKeyB64 = pubKeyB64,
+      ) is UpdateCheckResult.Failed
+    )
+
+    val tamperedUrlJson =
+      signedJson.replace(
+        "https://github.com/NafisAhmed19/sankalan--/releases/latest/download/sankalan-t.apk",
+        "https://github.com/attacker/fake/releases/latest/download/sankalan-t.apk",
+      )
+    assertTrue(
+      AppUpdateChecker.parseUpdateManifest(
+        json = tamperedUrlJson,
+        currentVersionCode = 3,
+        currentVersionName = "1.0.2",
+        requireTrustedGithubHost = true,
+        pinnedPublicKeyB64 = pubKeyB64,
+      ) is UpdateCheckResult.Failed
+    )
+  }
+
+  @Test
+  fun `stage 5 local-only Coil media guard allows filesDir image dirs and blocks remote URIs or traversal`() {
+    val diaryMedia = File(context.filesDir, "diary_media").apply { mkdirs() }
+    val restoredMedia = File(context.filesDir, "restored_media").apply { mkdirs() }
+    val userAssets = File(context.filesDir, "user_assets").apply { mkdirs() }
+    val voiceDir = File(context.filesDir, "voice_notes").apply { mkdirs() }
+
+    val okDiaryImg = File(diaryMedia, "photo_1.jpg").apply { writeText("OK") }
+    val okRestoredImg = File(restoredMedia, "restored_1.png").apply { writeText("OK") }
+    val okStickerImg = File(userAssets, "sticker_1.png").apply { writeText("OK") }
+    val disallowedVoice = File(voiceDir, "clip.m4a").apply { writeText("AUDIO") }
+
+    assertEquals(
+      okDiaryImg.canonicalFile,
+      MediaStorageCleaner.resolveAllowedLocalMediaFileOrNull(context, okDiaryImg.absolutePath),
+    )
+    assertEquals(
+      okRestoredImg.canonicalFile,
+      MediaStorageCleaner.resolveAllowedLocalMediaFileOrNull(context, okRestoredImg.absolutePath),
+    )
+    assertEquals(
+      okStickerImg.canonicalFile,
+      MediaStorageCleaner.resolveAllowedLocalMediaFileOrNull(context, okStickerImg.absolutePath),
+    )
+
+    // Must block remote URLs, content://, file://, shared_prefs, path traversal, missing files, and voice_notes
+    assertEquals(null, MediaStorageCleaner.resolveAllowedLocalMediaFileOrNull(context, null))
+    assertEquals(null, MediaStorageCleaner.resolveAllowedLocalMediaFileOrNull(context, ""))
+    assertEquals(null, MediaStorageCleaner.resolveAllowedLocalMediaFileOrNull(context, "https://evil.example.com/tracker.png"))
+    assertEquals(null, MediaStorageCleaner.resolveAllowedLocalMediaFileOrNull(context, "http://127.0.0.1/secret"))
+    assertEquals(null, MediaStorageCleaner.resolveAllowedLocalMediaFileOrNull(context, "content://media/external/images/1"))
+    assertEquals(null, MediaStorageCleaner.resolveAllowedLocalMediaFileOrNull(context, "file://${okDiaryImg.absolutePath}"))
+    assertEquals(null, MediaStorageCleaner.resolveAllowedLocalMediaFileOrNull(context, "/data/data/com.example/shared_prefs/sankalan_lock_store.xml"))
+    assertEquals(null, MediaStorageCleaner.resolveAllowedLocalMediaFileOrNull(context, "${diaryMedia.absolutePath}/../../shared_prefs/secret.xml"))
+    assertEquals(null, MediaStorageCleaner.resolveAllowedLocalMediaFileOrNull(context, File(diaryMedia, "does_not_exist.jpg").absolutePath))
+    assertEquals(null, MediaStorageCleaner.resolveAllowedLocalMediaFileOrNull(context, disallowedVoice.absolutePath))
   }
 }

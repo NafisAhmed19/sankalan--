@@ -28,6 +28,18 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 
+enum class BackupConflictResolution {
+  KEEP_BOTH_AS_NEW_COPIES,
+  REPLACE_EXISTING,
+}
+
+data class BackupConflictReport(
+  val totalDiariesInBackup: Int,
+  val totalPagesInBackup: Int,
+  val conflictingDiaryTitles: List<String>,
+  val hasAnyConflict: Boolean,
+)
+
 class DiaryRepository(
   private val context: Context,
   private val dao: DiaryDao = SankalanDatabase.getInstance(context).diaryDao(),
@@ -302,7 +314,16 @@ class DiaryRepository(
   }
 
   suspend fun deleteDiary(diaryId: String): Result<Unit> {
-    return runTrackedWrite { dao.deleteDiaryById(diaryId) }
+    return runTrackedWrite {
+      val candidatePaths =
+        dao.getDiaryWithPagesOnce(diaryId)
+          ?.pages
+          ?.flatMap { extractManagedMediaPaths(it.elementsJson) }
+          ?.toSet()
+          .orEmpty()
+      dao.deleteDiaryById(diaryId)
+      gcUnreferencedMediaPaths(candidatePaths)
+    }
   }
 
   suspend fun addDatedPage(
@@ -480,6 +501,7 @@ class DiaryRepository(
     return runTrackedWrite {
       val existing = dao.getDiaryWithPagesOnce(diaryId) ?: error("Diary not found")
       val page = existing.pages.firstOrNull { it.id == pageId && !it.isDeleted } ?: error("Page not found")
+      val candidatePaths = extractManagedMediaPaths(page.elementsJson)
       val now = System.currentTimeMillis()
       dao.updatePage(
         page.copy(
@@ -492,6 +514,7 @@ class DiaryRepository(
         )
       )
       dao.updateDiary(existing.diary.copy(updatedAt = now))
+      gcUnreferencedMediaPaths(candidatePaths)
     }
   }
 
@@ -547,15 +570,27 @@ class DiaryRepository(
   }
 
   suspend fun permanentlyDeletePage(pageId: String): Result<Unit> {
-    return runTrackedWrite { dao.deletePagePermanentlyById(pageId) }
+    return runTrackedWrite {
+      val candidatePaths =
+        dao.getPageElementsJsonById(pageId)?.let { extractManagedMediaPaths(it) }.orEmpty()
+      dao.deletePagePermanentlyById(pageId)
+      gcUnreferencedMediaPaths(candidatePaths)
+    }
   }
 
-  suspend fun savePageChanges(diaryId: String, updatedPage: Page): Result<Unit> {
+  suspend fun savePageChanges(
+    diaryId: String,
+    updatedPage: Page,
+    pruneRemovedMedia: Boolean = true,
+    extraCandidateMediaPaths: Set<String> = emptySet(),
+  ): Result<Unit> {
     return runTrackedWrite {
       val existing = dao.getDiaryWithPagesOnce(diaryId) ?: error("Diary not found")
       val currentEntity =
         existing.pages.firstOrNull { it.id == updatedPage.id && !it.isDeleted }
           ?: error("Page not found")
+      val previousPaths = extractManagedMediaPaths(currentEntity.elementsJson)
+      val nextPaths = MediaStorageCleaner.extractManagedCanonicalPaths(context, updatedPage.elements)
       val now = System.currentTimeMillis()
       dao.updatePage(
         currentEntity.copy(
@@ -573,36 +608,125 @@ class DiaryRepository(
         )
       )
       dao.updateDiary(existing.diary.copy(updatedAt = now))
+      if (pruneRemovedMedia) {
+        val extraCanon =
+          extraCandidateMediaPaths
+            .mapNotNull { MediaStorageCleaner.canonicalManagedPathOrNull(context, it) }
+            .toSet()
+        val candidatePaths = (previousPaths - nextPaths) + (extraCanon - nextPaths)
+        gcUnreferencedMediaPaths(candidatePaths)
+      }
     }
+  }
+
+  suspend fun sweepOrphanedMediaFiles(
+    minAgeMs: Long = 5L * 60L * 1000L,
+    nowMs: Long = System.currentTimeMillis(),
+  ): Int {
+    val referenced = collectAllReferencedPageMediaPaths()
+    return MediaStorageCleaner.sweepOrphanedMediaFiles(
+      context = context,
+      stillReferencedPaths = referenced,
+      minAgeMs = minAgeMs,
+      nowMs = nowMs,
+    )
   }
 
   suspend fun getAllDiariesOnce(): List<DiaryWithPages> =
     dao.getAllDiariesWithPagesOnce().map { it.toDomain() }
 
-  suspend fun restoreDiariesFromBackup(restored: List<DiaryWithPages>): Result<Int> {
+  suspend fun inspectBackupConflicts(restored: List<DiaryWithPages>): BackupConflictReport {
+    val existingDiaries = dao.getAllDiaryIdTitles()
+    val existingById = existingDiaries.associateBy { it.id }
+    val existingPageIds = dao.getAllPageIds().toSet()
+
+    val conflictingTitles = linkedSetOf<String>()
+    var totalPages = 0
+    restored.forEach { bundle ->
+      val activeCount = bundle.pages.count { !it.isDeleted }.coerceAtLeast(DiaryInvariants.MIN_PAGES)
+      totalPages += activeCount
+      val existingMatch = existingById[bundle.diary.id]
+      if (existingMatch != null) {
+        conflictingTitles.add(existingMatch.title)
+      } else if (bundle.pages.any { it.id in existingPageIds }) {
+        conflictingTitles.add(bundle.diary.title.ifBlank { "Restored Diary" })
+      }
+    }
+    return BackupConflictReport(
+      totalDiariesInBackup = restored.size,
+      totalPagesInBackup = totalPages,
+      conflictingDiaryTitles = conflictingTitles.toList(),
+      hasAnyConflict = conflictingTitles.isNotEmpty(),
+    )
+  }
+
+  suspend fun restoreDiariesFromBackup(
+    restored: List<DiaryWithPages>,
+    conflictResolution: BackupConflictResolution = BackupConflictResolution.KEEP_BOTH_AS_NEW_COPIES,
+  ): Result<Int> {
     return runTrackedWrite {
       var importedCount = 0
       val now = System.currentTimeMillis()
+      val occupiedDiaryIds = dao.getAllDiaryIdTitles().map { it.id }.toMutableSet()
+      val occupiedPageIds = dao.getAllPageIds().toMutableSet()
+
       restored.forEach { bundle ->
         val rawPages = bundle.pages.filter { !it.isDeleted }.sortedBy { it.order }
+        val requestedDiaryId = bundle.diary.id.trim()
+        val isDiaryConflict = requestedDiaryId.isNotBlank() && requestedDiaryId in occupiedDiaryIds
+
+        val replaceThisDiary =
+          isDiaryConflict && conflictResolution == BackupConflictResolution.REPLACE_EXISTING
+        val ownedPageIds =
+          if (replaceThisDiary) {
+            dao.getDiaryWithPagesOnce(requestedDiaryId)?.pages?.map { it.id }?.toSet().orEmpty()
+          } else {
+            emptySet()
+          }
+
+        val resolvedDiaryId =
+          when {
+            requestedDiaryId.isBlank() -> UUID.randomUUID().toString()
+            replaceThisDiary -> requestedDiaryId
+            isDiaryConflict -> UUID.randomUUID().toString()
+            else -> requestedDiaryId
+          }
+        occupiedDiaryIds.add(resolvedDiaryId)
+
+        val resolvedTitle =
+          bundle.diary.title.trim().ifBlank { "Restored Diary" }.let { baseTitle ->
+            if (isDiaryConflict && !replaceThisDiary && !baseTitle.endsWith("(Restored)")) {
+              "$baseTitle (Restored)"
+            } else {
+              baseTitle
+            }
+          }
+
         val targetPages = rawPages.take(DiaryInvariants.MAX_PAGES).toMutableList()
         while (targetPages.size < DiaryInvariants.MIN_PAGES) {
           targetPages.add(
             Page(
               id = UUID.randomUUID().toString(),
-              diaryId = bundle.diary.id,
+              diaryId = resolvedDiaryId,
               order = targetPages.size,
               background = PageBackground(presetId = "warm_ivory", tintHex = "#E9DDC9"),
               updatedAt = now,
             )
           )
         }
-        val diaryId = bundle.diary.id.ifBlank { UUID.randomUUID().toString() }
+
         val pageEntities =
           targetPages.mapIndexed { idx, p ->
+            val rawPageId = p.id.trim()
+            val canReuseExistingPageId =
+              rawPageId.isNotBlank() &&
+                (rawPageId !in occupiedPageIds || (replaceThisDiary && rawPageId in ownedPageIds))
+            val resolvedPageId = if (canReuseExistingPageId) rawPageId else UUID.randomUUID().toString()
+            occupiedPageIds.add(resolvedPageId)
+
             PageEntity(
-              id = p.id.ifBlank { UUID.randomUUID().toString() },
-              diaryId = diaryId,
+              id = resolvedPageId,
+              diaryId = resolvedDiaryId,
               orderIndex = idx,
               dateIso = p.dateIso,
               title = p.title,
@@ -619,10 +743,11 @@ class DiaryRepository(
               deletedAt = null,
             )
           }
+
         val diaryEntity =
           DiaryEntity(
-            id = diaryId,
-            title = bundle.diary.title.ifBlank { "Restored Diary" },
+            id = resolvedDiaryId,
+            title = resolvedTitle,
             description = bundle.diary.description,
             coverStyle = bundle.diary.cover.style.id,
             coverColorHex = bundle.diary.cover.colorHex,
@@ -659,6 +784,24 @@ class DiaryRepository(
       _saveStatus.value = SaveStatus.Failed(t.message ?: "Save failed")
       Result.failure(t)
     }
+  }
+
+  private fun extractManagedMediaPaths(elementsJson: String): Set<String> =
+    MediaStorageCleaner.extractManagedCanonicalPaths(context, deserializeElements(elementsJson))
+
+  private suspend fun collectAllReferencedPageMediaPaths(): Set<String> {
+    val allJson = dao.getAllPageElementsJson()
+    return allJson.flatMap { extractManagedMediaPaths(it) }.toSet()
+  }
+
+  private suspend fun gcUnreferencedMediaPaths(candidatePaths: Set<String>) {
+    if (candidatePaths.isEmpty()) return
+    val stillReferenced = collectAllReferencedPageMediaPaths()
+    MediaStorageCleaner.deleteUnreferencedPaths(
+      context = context,
+      candidatePaths = candidatePaths,
+      stillReferencedPaths = stillReferenced,
+    )
   }
 
   private fun serializeElements(elements: List<CanvasElement>): String =

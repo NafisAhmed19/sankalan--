@@ -10,6 +10,11 @@ import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
+data class DiaryIdTitle(
+  val id: String,
+  val title: String,
+)
+
 data class DiaryWithPageEntities(
   @Embedded val diary: DiaryEntity,
   @Relation(parentColumn = "id", entityColumn = "diaryId")
@@ -28,6 +33,18 @@ interface DiaryDao {
 
   @Query("SELECT COUNT(*) FROM diaries")
   suspend fun countDiaries(): Int
+
+  @Query("SELECT id, title FROM diaries")
+  suspend fun getAllDiaryIdTitles(): List<DiaryIdTitle>
+
+  @Query("SELECT id FROM pages")
+  suspend fun getAllPageIds(): List<String>
+
+  @Query("SELECT elementsJson FROM pages")
+  suspend fun getAllPageElementsJson(): List<String>
+
+  @Query("SELECT elementsJson FROM pages WHERE id = :pageId LIMIT 1")
+  suspend fun getPageElementsJsonById(pageId: String): String?
 
   @Transaction
   @Query("SELECT * FROM diaries ORDER BY updatedAt DESC")

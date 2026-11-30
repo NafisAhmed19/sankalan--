@@ -3,6 +3,8 @@ package com.example.app
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.data.BackupConflictReport
+import com.example.core.data.BackupConflictResolution
 import com.example.core.data.DiaryRepository
 import com.example.core.data.SettingsRepository
 import com.example.core.model.AppLanguage
@@ -14,12 +16,15 @@ import com.example.core.model.NumeralStyle
 import com.example.core.model.Page
 import com.example.core.model.ReadingLayout
 import com.example.core.model.SaveStatus
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class MainUiState(
   val settings: AppSettings = AppSettings(),
@@ -35,9 +40,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private val settingsRepository = SettingsRepository(application.applicationContext)
   private val diaryRepository = DiaryRepository(application.applicationContext)
   private val showWelcomeFlow = MutableStateFlow(true)
+  private val _isAppSessionUnlocked = MutableStateFlow(false)
+  val isAppSessionUnlocked: StateFlow<Boolean> = _isAppSessionUnlocked.asStateFlow()
 
   init {
-    viewModelScope.launch { diaryRepository.seedDemoDiaryIfFirstLaunch() }
+    viewModelScope.launch {
+      diaryRepository.seedDemoDiaryIfFirstLaunch()
+      withContext(Dispatchers.IO) {
+        runCatching { diaryRepository.sweepOrphanedMediaFiles() }
+      }
+    }
   }
 
   val uiState: StateFlow<MainUiState> =
@@ -134,11 +146,45 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch { settingsRepository.setGithubUpdateRepo(repo) }
   }
 
+  fun setCustomUpdateRepoConfirmed(confirmed: Boolean) {
+    viewModelScope.launch { settingsRepository.setCustomUpdateRepoConfirmed(confirmed) }
+  }
+
+  fun setDriveAutoSyncEnabled(enabled: Boolean) {
+    viewModelScope.launch { settingsRepository.setDriveAutoSyncEnabled(enabled) }
+  }
+
+  suspend fun setDriveAutoSyncEnabledSuspend(enabled: Boolean) {
+    settingsRepository.setDriveAutoSyncEnabled(enabled)
+  }
+
+  suspend fun recordDriveSyncResult(syncedAtMs: Long, status: String) {
+    settingsRepository.recordDriveSyncResult(syncedAtMs, status)
+  }
+
+  fun markDrivePromptNotifiedOnce() {
+    viewModelScope.launch { settingsRepository.setDrivePromptNotifiedOnce(true) }
+  }
+
+  fun unlockAppSession() {
+    _isAppSessionUnlocked.value = true
+  }
+
+  fun lockAppSessionOnBackground() {
+    _isAppSessionUnlocked.value = false
+  }
+
   suspend fun getAllDiariesOnce(): List<DiaryWithPages> =
     diaryRepository.getAllDiariesOnce()
 
-  suspend fun restoreBackupDiaries(restored: List<DiaryWithPages>): Result<Int> =
-    diaryRepository.restoreDiariesFromBackup(restored)
+  suspend fun inspectBackupConflicts(restored: List<DiaryWithPages>): BackupConflictReport =
+    diaryRepository.inspectBackupConflicts(restored)
+
+  suspend fun restoreBackupDiaries(
+    restored: List<DiaryWithPages>,
+    conflictResolution: BackupConflictResolution = BackupConflictResolution.KEEP_BOTH_AS_NEW_COPIES,
+  ): Result<Int> =
+    diaryRepository.restoreDiariesFromBackup(restored, conflictResolution)
 
   fun createDiary(
     title: String,
@@ -222,8 +268,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch { diaryRepository.permanentlyDeletePage(pageId) }
   }
 
-  fun savePageChanges(diaryId: String, updatedPage: Page) {
-    viewModelScope.launch { diaryRepository.savePageChanges(diaryId, updatedPage) }
+  fun savePageChanges(
+    diaryId: String,
+    updatedPage: Page,
+    pruneRemovedMedia: Boolean = true,
+    extraCandidateMediaPaths: Set<String> = emptySet(),
+  ) {
+    viewModelScope.launch {
+      diaryRepository.savePageChanges(
+        diaryId = diaryId,
+        updatedPage = updatedPage,
+        pruneRemovedMedia = pruneRemovedMedia,
+        extraCandidateMediaPaths = extraCandidateMediaPaths,
+      )
+    }
   }
 
   fun retryLastSave() {

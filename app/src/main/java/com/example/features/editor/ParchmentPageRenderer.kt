@@ -28,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Mood
+import androidx.compose.material.icons.outlined.Photo
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.RotateRight
 import androidx.compose.material3.Icon
@@ -59,6 +60,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
@@ -70,6 +72,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.core.data.MediaStorageCleaner
 import com.example.core.i18n.formatDigits
 import com.example.core.model.CanvasElement
 import com.example.core.model.NumeralStyle
@@ -81,7 +84,6 @@ import com.example.features.studio.findPaperPreset
 import com.example.ui.theme.NotoSerifBengaliFontFamily
 import com.example.ui.theme.SankalanTokens
 import com.example.ui.theme.resolveEditorFontFamily
-import java.io.File
 import kotlin.math.roundToInt
 
 /**
@@ -801,14 +803,12 @@ private fun RenderTextElement(
 
 @Composable
 private fun RenderImageElement(el: CanvasElement) {
+  val context = LocalContext.current
   val framePayload = remember(el.strokePointsJson) { CanvasPayloadCodec.decodeImageFrame(el.strokePointsJson) }
   val frameStyle = PhotoFrameStyle.fromId(framePayload.frameStyle)
-  val model: Any? =
-    remember(el.blobRef) {
-      el.blobRef?.let { path ->
-        val file = File(path)
-        if (file.exists()) file else path
-      }
+  val safeModel =
+    remember(el.blobRef, context) {
+      MediaStorageCleaner.resolveAllowedLocalMediaFileOrNull(context, el.blobRef)
     }
 
   val clipShape =
@@ -829,22 +829,41 @@ private fun RenderImageElement(el: CanvasElement) {
       modifier = Modifier.fillMaxSize(),
     ) {
       Column(modifier = Modifier.fillMaxSize().padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 14.dp)) {
-        AsyncImage(
-          model = model,
-          contentDescription = el.text ?: "Diary photo",
-          contentScale = ContentScale.Crop,
-          modifier =
-            Modifier
-              .weight(1f)
-              .fillMaxWidth()
-              .clip(RoundedCornerShape(2.dp))
-              .graphicsLayer {
-                scaleX = framePayload.cropZoom
-                scaleY = framePayload.cropZoom
-                translationX = framePayload.cropOffsetX * 80f
-                translationY = framePayload.cropOffsetY * 80f
-              },
-        )
+        if (safeModel != null) {
+          AsyncImage(
+            model = safeModel,
+            contentDescription = el.text ?: "Diary photo",
+            contentScale = ContentScale.Crop,
+            modifier =
+              Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(2.dp))
+                .graphicsLayer {
+                  scaleX = framePayload.cropZoom
+                  scaleY = framePayload.cropZoom
+                  translationX = framePayload.cropOffsetX * 80f
+                  translationY = framePayload.cropOffsetY * 80f
+                },
+          )
+        } else {
+          Box(
+            modifier =
+              Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(2.dp))
+                .background(SankalanTokens.PaperShadow),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.Photo,
+              contentDescription = el.text ?: "Photo unavailable",
+              tint = SankalanTokens.Muted,
+              modifier = Modifier.size(28.dp),
+            )
+          }
+        }
       }
     }
   } else {
@@ -855,21 +874,31 @@ private fun RenderImageElement(el: CanvasElement) {
           .shadow(if (frameStyle == PhotoFrameStyle.TORN_PAPER) 4.dp else 2.dp, clipShape)
           .clip(clipShape)
           .background(SankalanTokens.PaperShadow),
+      contentAlignment = Alignment.Center,
     ) {
-      AsyncImage(
-        model = model,
-        contentDescription = el.text ?: "Diary photo",
-        contentScale = ContentScale.Crop,
-        modifier =
-          Modifier
-            .fillMaxSize()
-            .graphicsLayer {
-              scaleX = framePayload.cropZoom
-              scaleY = framePayload.cropZoom
-              translationX = framePayload.cropOffsetX * 80f
-              translationY = framePayload.cropOffsetY * 80f
-            },
-      )
+      if (safeModel != null) {
+        AsyncImage(
+          model = safeModel,
+          contentDescription = el.text ?: "Diary photo",
+          contentScale = ContentScale.Crop,
+          modifier =
+            Modifier
+              .fillMaxSize()
+              .graphicsLayer {
+                scaleX = framePayload.cropZoom
+                scaleY = framePayload.cropZoom
+                translationX = framePayload.cropOffsetX * 80f
+                translationY = framePayload.cropOffsetY * 80f
+              },
+        )
+      } else {
+        Icon(
+          imageVector = Icons.Outlined.Photo,
+          contentDescription = el.text ?: "Photo unavailable",
+          tint = SankalanTokens.Muted,
+          modifier = Modifier.size(28.dp),
+        )
+      }
     }
   }
 }

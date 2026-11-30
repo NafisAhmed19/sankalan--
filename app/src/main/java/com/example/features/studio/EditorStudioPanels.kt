@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import com.example.features.security.AppLockSessionGuard
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -548,7 +549,10 @@ fun VoiceRecorderPanel(
             modifier = Modifier.weight(1f),
           )
           Button(
-            onClick = { permissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+            onClick = {
+              AppLockSessionGuard.skipNextBackgroundRelock()
+              permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            },
             colors =
               ButtonDefaults.buttonColors(
                 containerColor = palette.goldAccent,

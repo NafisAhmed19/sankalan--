@@ -19,6 +19,7 @@
 -keep class com.example.core.model.** { *; }
 -keep class com.example.features.update.UpdateReleaseManifest { *; }
 -keep class com.example.features.export.SankalanBackupManifest { *; }
+-keep class com.example.features.export.EncryptedBackupMetadata { *; }
 -keep class com.example.features.editor.StrokePoint { *; }
 -keep class com.example.features.editor.StrokePayload { *; }
 -keep class com.example.features.editor.ImageFramePayload { *; }

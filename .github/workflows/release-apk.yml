@@ -80,18 +80,34 @@ jobs:
         run: gradle :app:assembleDebug --no-daemon --no-build-cache --stacktrace -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Djava.awt.headless=true"
 
       - name: Package APK & version.json
+        env:
+          MANIFEST_EC_PRIVATE_KEY_PEM: ${{ secrets.MANIFEST_EC_PRIVATE_KEY_PEM }}
         run: |
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk dist/sankalan-t.apk
           VER_CODE=$(grep -m1 'versionCode =' app/build.gradle.kts | awk '{print $3}' | tr -d '\r')
           VER_NAME=$(grep -m1 'versionName =' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/' | tr -d '\r')
+          APK_SHA256=$(sha256sum dist/sankalan-t.apk | awk '{print $1}' | tr '[:upper:]' '[:lower:]')
+          CERT_SHA256=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -m1 "SHA256:" | sed 's/.*SHA256:[[:space:]]*//' | tr -d ':\r ' | tr '[:upper:]' '[:lower:]')
+          DL_URL="https://github.com/${{ github.repository }}/releases/latest/download/sankalan-t.apk"
+          MANIFEST_SIG=""
+          if [ -n "$MANIFEST_EC_PRIVATE_KEY_PEM" ]; then
+            printf '%s' "$MANIFEST_EC_PRIVATE_KEY_PEM" > /tmp/manifest_ec.pem
+            CANONICAL="${VER_CODE}|${VER_NAME}|${DL_URL}|${APK_SHA256}|${CERT_SHA256}|0"
+            MANIFEST_SIG=$(printf '%s' "$CANONICAL" | openssl dgst -sha256 -sign /tmp/manifest_ec.pem | base64 -w0)
+            rm -f /tmp/manifest_ec.pem
+          fi
           cat > dist/version.json <<EOF
           {
             "versionCode": ${VER_CODE},
             "versionName": "${VER_NAME}",
             "changelogEn": "New release of Sankalan-t v${VER_NAME}.",
             "changelogBn": "সংকলন-ৎ v${VER_NAME} রিলিজ হয়েছে।",
-            "downloadUrl": "https://github.com/${{ github.repository }}/releases/latest/download/sankalan-t.apk"
+            "downloadUrl": "${DL_URL}",
+            "apkSha256": "${APK_SHA256}",
+            "signingCertSha256": "${CERT_SHA256}",
+            "minSupportedVersionCode": 0,
+            "signature": "${MANIFEST_SIG}"
           }
           EOF
           echo "VER_NAME=${VER_NAME}" >> "$GITHUB_ENV"

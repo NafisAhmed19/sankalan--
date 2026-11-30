@@ -40,7 +40,9 @@ import androidx.compose.material.icons.outlined.AccessibilityNew
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.CheckCircleOutline
+import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.EventAvailable
@@ -55,7 +57,11 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.WaterDrop
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -69,6 +75,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -87,6 +94,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -97,6 +106,8 @@ import com.example.R
 import com.example.core.cloud.FeedbackCategory
 import com.example.core.cloud.FeedbackEntry
 import com.example.core.cloud.UserProfile
+import com.example.core.data.BackupConflictReport
+import com.example.core.data.BackupConflictResolution
 import com.example.core.i18n.LocalStrings
 import com.example.core.i18n.formatDigits
 import com.example.core.i18n.formatNumber
@@ -112,8 +123,11 @@ import com.example.features.auth.CloudUiState
 import com.example.features.calendar.CalendarIcsExporter
 import com.example.features.calendar.ReminderNotifier
 import com.example.features.export.BackupArchiveManager
+import com.example.features.export.BackupReadOutcome
 import com.example.features.security.AppLockManager
+import com.example.features.security.AppLockSessionGuard
 import com.example.features.security.SetAppPinDialog
+import com.example.features.security.VerifyAppLockDialog
 import com.example.features.update.AppUpdateChecker
 import com.example.features.update.AppUpdateNotifier
 import com.example.features.update.UpdateAvailableDialog
@@ -126,6 +140,9 @@ import com.example.ui.theme.NotoSerifBengaliFontFamily
 import com.example.ui.theme.PlayfairDisplayFontFamily
 import com.example.ui.theme.SankalanSpacing
 import com.example.ui.theme.SankalanTokens
+import java.io.File
+import java.text.DateFormat
+import java.util.Date
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -167,8 +184,20 @@ fun SettingsScreen(
   onReminderTimeChange: (Int, Int) -> Unit = { _, _ -> },
   onLockEnabledChange: (Boolean) -> Unit = {},
   onGithubUpdateRepoChange: (String) -> Unit = {},
+  onConfirmCustomUpdateRepo: (Boolean) -> Unit = {},
   onExportBackupSuspend: suspend () -> List<DiaryWithPages> = { activeDiaries },
+  onInspectBackupConflictsSuspend: suspend (List<DiaryWithPages>) -> BackupConflictReport = {
+    BackupConflictReport(it.size, it.sumOf { d -> d.pages.size }, emptyList(), false)
+  },
   onRestoreBackupSuspend: suspend (List<DiaryWithPages>) -> Result<Int> = { Result.success(0) },
+  onRestoreBackupWithStrategySuspend: suspend (List<DiaryWithPages>, BackupConflictResolution) -> Result<Int> = { list, _ ->
+    onRestoreBackupSuspend(list)
+  },
+  isDriveSyncing: Boolean = false,
+  driveSyncFeedback: String? = null,
+  onToggleDriveAutoSync: (Boolean) -> Unit = {},
+  onSyncToDriveNow: ((String) -> Unit) -> Unit = {},
+  onRestoreFromDriveNow: ((File) -> Unit, (String) -> Unit) -> Unit = { _, _ -> },
   onReplayWelcome: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -273,8 +302,15 @@ fun SettingsScreen(
               BackupAndUpdatesCard(
                 settings = settings,
                 onGithubUpdateRepoChange = onGithubUpdateRepoChange,
+                onConfirmCustomUpdateRepo = onConfirmCustomUpdateRepo,
                 onExportBackupSuspend = onExportBackupSuspend,
-                onRestoreBackupSuspend = onRestoreBackupSuspend,
+                onInspectBackupConflictsSuspend = onInspectBackupConflictsSuspend,
+                onRestoreBackupWithStrategySuspend = onRestoreBackupWithStrategySuspend,
+                isDriveSyncing = isDriveSyncing,
+                driveSyncFeedback = driveSyncFeedback,
+                onToggleDriveAutoSync = onToggleDriveAutoSync,
+                onSyncToDriveNow = onSyncToDriveNow,
+                onRestoreFromDriveNow = onRestoreFromDriveNow,
               )
               PrivacyAndIntroCard(onReplayWelcome = onReplayWelcome)
             }
@@ -345,8 +381,15 @@ fun SettingsScreen(
           BackupAndUpdatesCard(
             settings = settings,
             onGithubUpdateRepoChange = onGithubUpdateRepoChange,
+            onConfirmCustomUpdateRepo = onConfirmCustomUpdateRepo,
             onExportBackupSuspend = onExportBackupSuspend,
-            onRestoreBackupSuspend = onRestoreBackupSuspend,
+            onInspectBackupConflictsSuspend = onInspectBackupConflictsSuspend,
+            onRestoreBackupWithStrategySuspend = onRestoreBackupWithStrategySuspend,
+            isDriveSyncing = isDriveSyncing,
+            driveSyncFeedback = driveSyncFeedback,
+            onToggleDriveAutoSync = onToggleDriveAutoSync,
+            onSyncToDriveNow = onSyncToDriveNow,
+            onRestoreFromDriveNow = onRestoreFromDriveNow,
           )
         }
         item {
@@ -962,6 +1005,7 @@ private fun RemindersAndIcsCard(
           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
           ) {
+            AppLockSessionGuard.skipNextBackgroundRelock()
             notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
           } else {
             ReminderNotifier.showGentleReminderNotification(context, settings.language == AppLanguage.BN_BD)
@@ -978,7 +1022,10 @@ private fun RemindersAndIcsCard(
     }
 
     OutlinedButton(
-      onClick = { icsLauncher.launch("sankalan_journal_schedule.ics") },
+      onClick = {
+        AppLockSessionGuard.skipNextBackgroundRelock()
+        icsLauncher.launch("sankalan_journal_schedule.ics")
+      },
       border = BorderStroke(1.dp, palette.borderGold),
       shape = MaterialTheme.shapes.small,
       modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("settings_export_ics_btn"),
@@ -994,6 +1041,11 @@ private fun RemindersAndIcsCard(
   }
 }
 
+private enum class PendingLockAuthAction {
+  DISABLE_LOCK,
+  CHANGE_PIN,
+}
+
 @Composable
 private fun AppLockSecurityCard(
   settings: AppSettings,
@@ -1005,6 +1057,7 @@ private fun AppLockSecurityCard(
   val lockManager = remember(context) { AppLockManager(context) }
   var hasPin by remember { mutableStateOf(lockManager.hasPin()) }
   var showSetPinDialog by remember { mutableStateOf(false) }
+  var pendingAuthAction by remember { mutableStateOf<PendingLockAuthAction?>(null) }
 
   SettingsCard(
     icon = Icons.Outlined.Fingerprint,
@@ -1016,17 +1069,24 @@ private fun AppLockSecurityCard(
       description = null,
       checked = settings.lockEnabled && hasPin,
       onCheckedChange = { enabled ->
-        if (enabled && !hasPin) {
-          showSetPinDialog = true
-        } else {
-          onLockEnabledChange(enabled)
+        when {
+          enabled && !hasPin -> showSetPinDialog = true
+          enabled -> onLockEnabledChange(true)
+          settings.lockEnabled && hasPin -> pendingAuthAction = PendingLockAuthAction.DISABLE_LOCK
+          else -> onLockEnabledChange(false)
         }
       },
       testTag = "settings_app_lock_toggle",
     )
 
     OutlinedButton(
-      onClick = { showSetPinDialog = true },
+      onClick = {
+        if (hasPin) {
+          pendingAuthAction = PendingLockAuthAction.CHANGE_PIN
+        } else {
+          showSetPinDialog = true
+        }
+      },
       border = BorderStroke(1.dp, palette.borderGold),
       shape = MaterialTheme.shapes.small,
       modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("settings_set_pin_btn"),
@@ -1035,6 +1095,27 @@ private fun AppLockSecurityCard(
       Spacer(modifier = Modifier.width(6.dp))
       Text(if (hasPin) strings.appLockChangePinLabel else strings.appLockSetPinLabel, color = palette.textPrimary)
     }
+  }
+
+  if (pendingAuthAction != null) {
+    val action = pendingAuthAction!!
+    val desc =
+      when (action) {
+        PendingLockAuthAction.DISABLE_LOCK -> strings.appLockVerifyToDisableDesc
+        PendingLockAuthAction.CHANGE_PIN -> strings.appLockVerifyToChangePinDesc
+      }
+    VerifyAppLockDialog(
+      description = desc,
+      numeralStyle = settings.numeralStyle,
+      onDismiss = { pendingAuthAction = null },
+      onVerified = {
+        pendingAuthAction = null
+        when (action) {
+          PendingLockAuthAction.DISABLE_LOCK -> onLockEnabledChange(false)
+          PendingLockAuthAction.CHANGE_PIN -> showSetPinDialog = true
+        }
+      },
+    )
   }
 
   if (showSetPinDialog) {
@@ -1055,8 +1136,15 @@ private fun AppLockSecurityCard(
 private fun BackupAndUpdatesCard(
   settings: AppSettings,
   onGithubUpdateRepoChange: (String) -> Unit,
+  onConfirmCustomUpdateRepo: (Boolean) -> Unit,
   onExportBackupSuspend: suspend () -> List<DiaryWithPages>,
-  onRestoreBackupSuspend: suspend (List<DiaryWithPages>) -> Result<Int>,
+  onInspectBackupConflictsSuspend: suspend (List<DiaryWithPages>) -> BackupConflictReport,
+  onRestoreBackupWithStrategySuspend: suspend (List<DiaryWithPages>, BackupConflictResolution) -> Result<Int>,
+  isDriveSyncing: Boolean,
+  driveSyncFeedback: String?,
+  onToggleDriveAutoSync: (Boolean) -> Unit,
+  onSyncToDriveNow: ((String) -> Unit) -> Unit,
+  onRestoreFromDriveNow: ((File) -> Unit, (String) -> Unit) -> Unit,
 ) {
   val strings = LocalStrings.current
   val palette = LocalSankalanPalette.current
@@ -1064,14 +1152,56 @@ private fun BackupAndUpdatesCard(
   val scope = rememberCoroutineScope()
 
   var backupFeedback by remember { mutableStateOf<String?>(null) }
+  var localDriveFeedback by remember(driveSyncFeedback) { mutableStateOf(driveSyncFeedback) }
+  var showExportProtectDialog by remember { mutableStateOf(false) }
+  var pendingExportPassphrase by remember { mutableStateOf<String?>(null) }
+  var pendingEncryptedFile by remember { mutableStateOf<File?>(null) }
+  var wrongBackupPassphrase by remember { mutableStateOf(false) }
+  var pendingRestorePreview by remember { mutableStateOf<Pair<List<DiaryWithPages>, BackupConflictReport>?>(null) }
+
   var repoInput by remember(settings.githubUpdateRepo) { mutableStateOf(settings.githubUpdateRepo) }
   var isCheckingUpdate by remember { mutableStateOf(false) }
   var updateStatusText by remember { mutableStateOf<String?>(null) }
   var pendingUpdateDialog by remember { mutableStateOf<com.example.features.update.UpdateReleaseManifest?>(null) }
+  var pendingUpdateAllowCustomHost by remember { mutableStateOf(false) }
   var hasUpdateNotifPerm by remember {
     mutableStateOf(AppUpdateNotifier.hasNotificationPermission(context))
   }
-  val fixedShareLink = remember(repoInput) { AppUpdateChecker.resolveFixedReleaseUrl(repoInput) }
+  val isOfficialSource = AppUpdateChecker.isOfficialRepo(repoInput)
+  val allowCustomConfirmed = !isOfficialSource && settings.isCustomUpdateRepoConfirmed
+  val fixedShareLink =
+    remember(repoInput, settings.isCustomUpdateRepoConfirmed) {
+      AppUpdateChecker.resolveFixedReleaseUrl(
+        AppUpdateChecker.resolveEffectiveAutoUpdateRepo(repoInput, settings.isCustomUpdateRepoConfirmed)
+      )
+    }
+
+  suspend fun processBackupTempFile(tempFile: File) {
+    val outcome =
+      withContext(Dispatchers.IO) {
+        BackupArchiveManager.readBackupFile(context, tempFile, passphrase = null)
+      }
+    when (outcome) {
+      is BackupReadOutcome.NeedsPassphrase -> {
+        pendingEncryptedFile?.delete()
+        pendingEncryptedFile = tempFile
+        wrongBackupPassphrase = false
+      }
+      is BackupReadOutcome.Success -> {
+        tempFile.delete()
+        if (outcome.diaries.isEmpty()) {
+          backupFeedback = strings.backupRestoreFailed
+        } else {
+          val report = withContext(Dispatchers.IO) { onInspectBackupConflictsSuspend(outcome.diaries) }
+          pendingRestorePreview = outcome.diaries to report
+        }
+      }
+      is BackupReadOutcome.Failed -> {
+        tempFile.delete()
+        backupFeedback = strings.backupRestoreFailed
+      }
+    }
+  }
 
   val updateNotifPermLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -1080,6 +1210,8 @@ private fun BackupAndUpdatesCard(
 
   val exportBackupLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+      val chosenPassphrase = pendingExportPassphrase
+      pendingExportPassphrase = null
       if (uri != null) {
         scope.launch {
           val ok =
@@ -1087,7 +1219,7 @@ private fun BackupAndUpdatesCard(
               runCatching {
                 val diaries = onExportBackupSuspend()
                 context.contentResolver.openOutputStream(uri)?.use { out ->
-                  BackupArchiveManager.exportFullBackup(diaries, out)
+                  BackupArchiveManager.exportFullBackup(diaries, out, chosenPassphrase)
                 } ?: error("Cannot open stream")
               }.isSuccess
             }
@@ -1100,18 +1232,19 @@ private fun BackupAndUpdatesCard(
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
       if (uri != null) {
         scope.launch {
-          val restoredList =
+          val tempFile = File(context.cacheDir, "restore_${System.currentTimeMillis()}.sankalan")
+          val copied =
             withContext(Dispatchers.IO) {
               runCatching {
                 context.contentResolver.openInputStream(uri)?.use { input ->
-                  BackupArchiveManager.readFullBackup(context, input)
-                }
-              }.getOrNull()
+                  BackupArchiveManager.copyBoundedArchiveToTempFile(input, tempFile)
+                } ?: error("Cannot open stream")
+              }.isSuccess
             }
-          if (restoredList != null && restoredList.isNotEmpty()) {
-            val res = onRestoreBackupSuspend(restoredList)
-            backupFeedback = if (res.isSuccess) strings.backupRestoreSuccess else strings.backupRestoreFailed
+          if (copied) {
+            processBackupTempFile(tempFile)
           } else {
+            tempFile.delete()
             backupFeedback = strings.backupRestoreFailed
           }
         }
@@ -1124,7 +1257,7 @@ private fun BackupAndUpdatesCard(
     subtitle = strings.backupExportDesc,
   ) {
     Button(
-      onClick = { exportBackupLauncher.launch("sankalan_backup.sankalan") },
+      onClick = { showExportProtectDialog = true },
       colors =
         ButtonDefaults.buttonColors(
           containerColor = palette.goldAccent,
@@ -1139,7 +1272,10 @@ private fun BackupAndUpdatesCard(
     }
 
     OutlinedButton(
-      onClick = { restoreBackupLauncher.launch(arrayOf("*/*")) },
+      onClick = {
+        AppLockSessionGuard.skipNextBackgroundRelock()
+        restoreBackupLauncher.launch(arrayOf("*/*"))
+      },
       border = BorderStroke(1.dp, palette.borderGold),
       shape = MaterialTheme.shapes.small,
       modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("settings_restore_backup_btn"),
@@ -1151,6 +1287,146 @@ private fun BackupAndUpdatesCard(
 
     if (backupFeedback != null) {
       Text(backupFeedback!!, style = MaterialTheme.typography.labelSmall, color = palette.goldAccent)
+    }
+
+    HorizontalDivider(color = palette.borderSubtle)
+
+    // Google Drive Auto-Sync via signed-in Google/Gmail account (works even without Drive app installed)
+    Column(verticalArrangement = Arrangement.spacedBy(SankalanSpacing.sm)) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Row(
+          modifier = Modifier.weight(1f),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(SankalanSpacing.sm),
+        ) {
+          Icon(
+            imageVector = if (settings.driveLastSyncStatus == "synced") Icons.Outlined.CloudDone else Icons.Outlined.CloudSync,
+            contentDescription = null,
+            tint = palette.goldAccent,
+            modifier = Modifier.size(20.dp),
+          )
+          Column {
+            Text(
+              text = strings.driveSyncSectionTitle,
+              style = MaterialTheme.typography.titleSmall,
+              color = palette.textPrimary,
+            )
+            Text(
+              text = strings.driveSyncToggleLabel,
+              style = MaterialTheme.typography.labelSmall,
+              color = palette.textSecondary,
+            )
+          }
+        }
+        Switch(
+          checked = settings.driveAutoSyncEnabled,
+          onCheckedChange = onToggleDriveAutoSync,
+          colors =
+            SwitchDefaults.colors(
+              checkedThumbColor = SankalanTokens.Walnut900,
+              checkedTrackColor = palette.goldAccent,
+            ),
+          modifier = Modifier.testTag("settings_drive_autosync_switch"),
+        )
+      }
+
+      Text(
+        text = strings.driveSyncToggleDesc,
+        style = MaterialTheme.typography.bodySmall,
+        color = palette.textSecondary,
+      )
+
+      val formattedSyncTime =
+        remember(settings.driveLastSyncedAtMs, settings.numeralStyle) {
+          if (settings.driveLastSyncedAtMs > 0L) {
+            val raw =
+              DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                .format(Date(settings.driveLastSyncedAtMs))
+            formatDigits(raw, settings.numeralStyle)
+          } else {
+            null
+          }
+        }
+      Text(
+        text =
+          "${strings.driveSyncLastSyncedPrefix} ${formattedSyncTime ?: strings.driveSyncLastNeverLabel}",
+        style = MaterialTheme.typography.labelSmall,
+        color = palette.textSecondary,
+      )
+
+      if (settings.driveLastSyncStatus == "synced") {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Icon(Icons.Outlined.CheckCircleOutline, contentDescription = null, tint = palette.goldAccent, modifier = Modifier.size(16.dp))
+          Text(strings.driveSyncStatusAuthorized, style = MaterialTheme.typography.labelSmall, color = palette.goldAccent)
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(SankalanSpacing.sm),
+      ) {
+        val needsPerm = settings.driveLastSyncStatus == "needs_permission"
+        Button(
+          onClick = {
+            localDriveFeedback = strings.driveSyncInProgressLabel
+            onSyncToDriveNow { msg -> localDriveFeedback = msg }
+          },
+          enabled = !isDriveSyncing,
+          colors =
+            ButtonDefaults.buttonColors(
+              containerColor = if (needsPerm) palette.goldAccent else palette.shelfSurface,
+              contentColor = if (needsPerm) SankalanTokens.Walnut900 else palette.textPrimary,
+            ),
+          border = if (needsPerm) null else BorderStroke(1.dp, palette.borderGold),
+          shape = MaterialTheme.shapes.small,
+          modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("settings_drive_sync_now_btn"),
+        ) {
+          Icon(Icons.Outlined.CloudSync, contentDescription = null, modifier = Modifier.size(16.dp))
+          Spacer(modifier = Modifier.width(5.dp))
+          Text(
+            text =
+              when {
+                isDriveSyncing -> strings.driveSyncInProgressLabel
+                needsPerm -> strings.driveSyncGrantPermissionBtn
+                else -> strings.driveSyncNowBtn
+              },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+
+        OutlinedButton(
+          onClick = {
+            localDriveFeedback = strings.driveSyncInProgressLabel
+            onRestoreFromDriveNow(
+              { archiveFile ->
+                localDriveFeedback = null
+                scope.launch { processBackupTempFile(archiveFile) }
+              },
+              { msg -> localDriveFeedback = msg },
+            )
+          },
+          enabled = !isDriveSyncing,
+          border = BorderStroke(1.dp, palette.borderSubtle),
+          shape = MaterialTheme.shapes.small,
+          modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("settings_drive_restore_btn"),
+        ) {
+          Icon(Icons.Outlined.Restore, contentDescription = null, tint = palette.goldAccent, modifier = Modifier.size(16.dp))
+          Spacer(modifier = Modifier.width(5.dp))
+          Text(strings.driveSyncRestoreBtn, color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+      }
+
+      if (!localDriveFeedback.isNullOrBlank()) {
+        Text(localDriveFeedback!!, style = MaterialTheme.typography.labelSmall, color = palette.goldAccent)
+      }
     }
 
     HorizontalDivider(color = palette.borderSubtle)
@@ -1176,6 +1452,89 @@ private fun BackupAndUpdatesCard(
       singleLine = true,
       modifier = Modifier.fillMaxWidth().testTag("settings_update_repo_input"),
     )
+
+    if (isOfficialSource) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Outlined.VerifiedUser,
+          contentDescription = null,
+          tint = palette.goldAccent,
+          modifier = Modifier.size(16.dp),
+        )
+        Text(
+          text = strings.updateOfficialSourceBadge,
+          style = MaterialTheme.typography.labelSmall,
+          color = palette.goldAccent,
+        )
+      }
+    } else {
+      Surface(
+        shape = MaterialTheme.shapes.small,
+        color = palette.shelfSurface,
+        border = BorderStroke(1.dp, if (allowCustomConfirmed) palette.borderGold else MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(
+          modifier = Modifier.padding(SankalanSpacing.sm),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Icon(
+              imageVector = if (allowCustomConfirmed) Icons.Outlined.CheckCircleOutline else Icons.Outlined.WarningAmber,
+              contentDescription = null,
+              tint = if (allowCustomConfirmed) palette.goldAccent else MaterialTheme.colorScheme.error,
+              modifier = Modifier.size(16.dp),
+            )
+            Text(
+              text = if (allowCustomConfirmed) strings.updateCustomSourceConfirmedBadge else strings.updateCustomSourceWarning,
+              style = MaterialTheme.typography.labelSmall,
+              color = if (allowCustomConfirmed) palette.textPrimary else MaterialTheme.colorScheme.error,
+            )
+          }
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(SankalanSpacing.sm),
+          ) {
+            if (!allowCustomConfirmed) {
+              Button(
+                onClick = {
+                  onConfirmCustomUpdateRepo(true)
+                  updateStatusText = null
+                },
+                colors =
+                  ButtonDefaults.buttonColors(
+                    containerColor = palette.goldAccent,
+                    contentColor = SankalanTokens.Walnut900,
+                  ),
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("settings_confirm_custom_repo_btn"),
+              ) {
+                Text(strings.updateConfirmCustomSourceBtn, maxLines = 1, overflow = TextOverflow.Ellipsis)
+              }
+            }
+            OutlinedButton(
+              onClick = {
+                repoInput = AppUpdateChecker.TRUSTED_DEFAULT_REPO
+                onGithubUpdateRepoChange(AppUpdateChecker.TRUSTED_DEFAULT_REPO)
+                onConfirmCustomUpdateRepo(false)
+                updateStatusText = null
+              },
+              border = BorderStroke(1.dp, palette.borderSubtle),
+              shape = MaterialTheme.shapes.small,
+              modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("settings_reset_official_repo_btn"),
+            ) {
+              Text(strings.updateResetOfficialSourceBtn, color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+          }
+        }
+      }
+    }
 
     // Permanent Fixed Shareable Link box + Copy & Share App Link buttons
     Surface(
@@ -1221,6 +1580,7 @@ private fun BackupAndUpdatesCard(
           Button(
             onClick = {
               runCatching {
+                AppLockSessionGuard.skipNextBackgroundRelock()
                 val shareIntent =
                   Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
@@ -1249,7 +1609,10 @@ private fun BackupAndUpdatesCard(
     // Auto-update system notification status / 1-tap permission prompt (Android 13+)
     if (!hasUpdateNotifPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
       OutlinedButton(
-        onClick = { updateNotifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+        onClick = {
+          AppLockSessionGuard.skipNextBackgroundRelock()
+          updateNotifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        },
         border = BorderStroke(1.dp, palette.borderGold),
         shape = MaterialTheme.shapes.small,
         modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("settings_enable_update_notif_btn"),
@@ -1274,6 +1637,10 @@ private fun BackupAndUpdatesCard(
     ) {
       OutlinedButton(
         onClick = {
+          if (!isOfficialSource && !settings.isCustomUpdateRepoConfirmed) {
+            updateStatusText = strings.updateCustomSourceUnconfirmedErr
+            return@OutlinedButton
+          }
           isCheckingUpdate = true
           updateStatusText = strings.updateCheckingLabel
           scope.launch {
@@ -1282,16 +1649,19 @@ private fun BackupAndUpdatesCard(
                 repoOrUrl = repoInput,
                 currentVersionCode = BuildConfig.VERSION_CODE,
                 currentVersionName = BuildConfig.VERSION_NAME,
+                allowCustomUnpinnedHost = allowCustomConfirmed,
               )
             isCheckingUpdate = false
             when (res) {
               is UpdateCheckResult.UpdateAvailable -> {
+                pendingUpdateAllowCustomHost = allowCustomConfirmed
                 pendingUpdateDialog = res.release
                 AppUpdateNotifier.showUpdateNotificationIfNeeded(
                   context = context,
                   release = res.release,
                   isBangla = settings.language == AppLanguage.BN_BD,
                   forceNotify = true,
+                  allowCustomHost = allowCustomConfirmed,
                 )
                 updateStatusText = "${strings.updateAvailableTitle}: v${res.release.versionName}"
               }
@@ -1343,12 +1713,290 @@ private fun BackupAndUpdatesCard(
   }
 
   if (pendingUpdateDialog != null) {
+    val release = pendingUpdateDialog!!
     UpdateAvailableDialog(
-      release = pendingUpdateDialog!!,
+      release = release,
       language = settings.language,
+      allowCustomHost = !AppUpdateChecker.isTrustedGithubUrl(release.downloadUrl) && pendingUpdateAllowCustomHost,
       onDismiss = { pendingUpdateDialog = null },
     )
   }
+
+  if (showExportProtectDialog) {
+    ExportBackupProtectionDialog(
+      onDismiss = { showExportProtectDialog = false },
+      onExportWithPassphrase = { chosenPassphrase ->
+        showExportProtectDialog = false
+        pendingExportPassphrase = chosenPassphrase
+        AppLockSessionGuard.skipNextBackgroundRelock()
+        exportBackupLauncher.launch("sankalan_backup.sankalan")
+      },
+    )
+  }
+
+  if (pendingEncryptedFile != null) {
+    val encryptedFile = pendingEncryptedFile!!
+    RestorePassphraseDialog(
+      wrongPassphrase = wrongBackupPassphrase,
+      onDismiss = {
+        encryptedFile.delete()
+        pendingEncryptedFile = null
+        wrongBackupPassphrase = false
+      },
+      onSubmitPassphrase = { passphrase ->
+        scope.launch {
+          val outcome =
+            withContext(Dispatchers.IO) {
+              BackupArchiveManager.readBackupFile(context, encryptedFile, passphrase = passphrase)
+            }
+          when (outcome) {
+            is BackupReadOutcome.NeedsPassphrase -> {
+              wrongBackupPassphrase = true
+            }
+            is BackupReadOutcome.Success -> {
+              encryptedFile.delete()
+              pendingEncryptedFile = null
+              wrongBackupPassphrase = false
+              if (outcome.diaries.isEmpty()) {
+                backupFeedback = strings.backupRestoreFailed
+              } else {
+                val report = withContext(Dispatchers.IO) { onInspectBackupConflictsSuspend(outcome.diaries) }
+                pendingRestorePreview = outcome.diaries to report
+              }
+            }
+            is BackupReadOutcome.Failed -> {
+              encryptedFile.delete()
+              pendingEncryptedFile = null
+              wrongBackupPassphrase = false
+              backupFeedback = strings.backupRestoreFailed
+            }
+          }
+        }
+      },
+    )
+  }
+
+  if (pendingRestorePreview != null) {
+    val (decodedDiaries, report) = pendingRestorePreview!!
+    RestoreBackupConfirmDialog(
+      numeralStyle = settings.numeralStyle,
+      report = report,
+      onDismiss = { pendingRestorePreview = null },
+      onConfirmStrategy = { strategy ->
+        pendingRestorePreview = null
+        scope.launch {
+          val res = onRestoreBackupWithStrategySuspend(decodedDiaries, strategy)
+          backupFeedback = if (res.isSuccess) strings.backupRestoreSuccess else strings.backupRestoreFailed
+        }
+      },
+    )
+  }
+}
+
+@Composable
+private fun ExportBackupProtectionDialog(
+  onDismiss: () -> Unit,
+  onExportWithPassphrase: (String?) -> Unit,
+) {
+  val strings = LocalStrings.current
+  val palette = LocalSankalanPalette.current
+  var passphrase by remember { mutableStateOf("") }
+  var confirmPassphrase by remember { mutableStateOf("") }
+  var errorMsg by remember { mutableStateOf<String?>(null) }
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    containerColor = palette.cardSurface,
+    titleContentColor = palette.textPrimary,
+    textContentColor = palette.textPrimary,
+    icon = { Icon(Icons.Outlined.Lock, contentDescription = null, tint = palette.goldAccent) },
+    title = { Text(strings.backupProtectDialogTitle) },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(SankalanSpacing.sm)) {
+        Text(strings.backupProtectDialogBody, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+        OutlinedTextField(
+          value = passphrase,
+          onValueChange = {
+            passphrase = it
+            errorMsg = null
+          },
+          label = { Text(strings.backupPassphraseHint) },
+          singleLine = true,
+          visualTransformation = PasswordVisualTransformation(),
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+          modifier = Modifier.fillMaxWidth().testTag("backup_export_passphrase_input"),
+        )
+        OutlinedTextField(
+          value = confirmPassphrase,
+          onValueChange = {
+            confirmPassphrase = it
+            errorMsg = null
+          },
+          label = { Text(strings.backupPassphraseConfirmHint) },
+          singleLine = true,
+          visualTransformation = PasswordVisualTransformation(),
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+          modifier = Modifier.fillMaxWidth().testTag("backup_export_passphrase_confirm_input"),
+        )
+        Text(
+          text = strings.backupPassphraseLostWarning,
+          style = MaterialTheme.typography.labelSmall,
+          color = palette.textSecondary,
+        )
+        if (errorMsg != null) {
+          Text(errorMsg!!, style = MaterialTheme.typography.bodySmall, color = SankalanTokens.Terracotta)
+        }
+        OutlinedButton(
+          onClick = { onExportWithPassphrase(null) },
+          border = BorderStroke(1.dp, palette.borderSubtle),
+          shape = MaterialTheme.shapes.small,
+          modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("backup_export_plaintext_btn"),
+        ) {
+          Text(strings.backupExportPlaintextBtn, color = palette.textPrimary)
+        }
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = {
+          when {
+            !BackupArchiveManager.isValidPassphrase(passphrase) -> errorMsg = strings.backupPassphraseTooShort
+            passphrase != confirmPassphrase -> errorMsg = strings.backupPassphraseMismatch
+            else -> onExportWithPassphrase(passphrase.trim())
+          }
+        },
+        colors =
+          ButtonDefaults.buttonColors(
+            containerColor = palette.goldAccent,
+            contentColor = SankalanTokens.Walnut900,
+          ),
+        modifier = Modifier.minimumInteractiveComponentSize().testTag("backup_export_encrypted_btn"),
+      ) {
+        Text(strings.backupExportEncryptedBtn)
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) { Text(strings.cancel, color = palette.textSecondary) }
+    },
+  )
+}
+
+@Composable
+private fun RestorePassphraseDialog(
+  wrongPassphrase: Boolean,
+  onDismiss: () -> Unit,
+  onSubmitPassphrase: (String) -> Unit,
+) {
+  val strings = LocalStrings.current
+  val palette = LocalSankalanPalette.current
+  var passphrase by remember { mutableStateOf("") }
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    containerColor = palette.cardSurface,
+    titleContentColor = palette.textPrimary,
+    textContentColor = palette.textPrimary,
+    icon = { Icon(Icons.Outlined.Key, contentDescription = null, tint = palette.goldAccent) },
+    title = { Text(strings.backupEnterPassphraseTitle) },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(SankalanSpacing.sm)) {
+        Text(strings.backupEnterPassphraseDesc, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+        OutlinedTextField(
+          value = passphrase,
+          onValueChange = { passphrase = it },
+          label = { Text(strings.backupPassphraseHint) },
+          singleLine = true,
+          visualTransformation = PasswordVisualTransformation(),
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+          modifier = Modifier.fillMaxWidth().testTag("backup_restore_passphrase_input"),
+        )
+        if (wrongPassphrase) {
+          Text(strings.backupWrongPassphraseMsg, style = MaterialTheme.typography.bodySmall, color = SankalanTokens.Terracotta)
+        }
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = { onSubmitPassphrase(passphrase.trim()) },
+        enabled = passphrase.trim().length >= 4,
+        colors =
+          ButtonDefaults.buttonColors(
+            containerColor = palette.goldAccent,
+            contentColor = SankalanTokens.Walnut900,
+          ),
+        modifier = Modifier.minimumInteractiveComponentSize().testTag("backup_restore_decrypt_btn"),
+      ) {
+        Text(strings.backupDecryptButton)
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) { Text(strings.cancel, color = palette.textSecondary) }
+    },
+  )
+}
+
+@Composable
+private fun RestoreBackupConfirmDialog(
+  numeralStyle: NumeralStyle,
+  report: BackupConflictReport,
+  onDismiss: () -> Unit,
+  onConfirmStrategy: (BackupConflictResolution) -> Unit,
+) {
+  val strings = LocalStrings.current
+  val palette = LocalSankalanPalette.current
+  val summaryText =
+    formatDigits(
+      strings.backupRestoreSummaryFormat.format(report.totalDiariesInBackup, report.totalPagesInBackup),
+      numeralStyle,
+    )
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    containerColor = palette.cardSurface,
+    titleContentColor = palette.textPrimary,
+    textContentColor = palette.textPrimary,
+    icon = { Icon(Icons.Outlined.Restore, contentDescription = null, tint = palette.goldAccent) },
+    title = { Text(strings.backupRestorePreviewTitle) },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(SankalanSpacing.sm)) {
+        Text(summaryText, style = MaterialTheme.typography.bodyMedium, color = palette.textPrimary)
+        if (report.hasAnyConflict) {
+          Text(strings.backupRestoreConflictWarning, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+          if (report.conflictingDiaryTitles.isNotEmpty()) {
+            Text(
+              text = report.conflictingDiaryTitles.take(4).joinToString(" · "),
+              style = MaterialTheme.typography.labelSmall,
+              color = palette.goldAccent,
+            )
+          }
+          OutlinedButton(
+            onClick = { onConfirmStrategy(BackupConflictResolution.REPLACE_EXISTING) },
+            border = BorderStroke(1.dp, SankalanTokens.Terracotta.copy(alpha = 0.7f)),
+            shape = MaterialTheme.shapes.small,
+            modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("backup_restore_replace_btn"),
+          ) {
+            Text(strings.backupRestoreReplaceBtn, color = SankalanTokens.Terracotta)
+          }
+        }
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = { onConfirmStrategy(BackupConflictResolution.KEEP_BOTH_AS_NEW_COPIES) },
+        colors =
+          ButtonDefaults.buttonColors(
+            containerColor = palette.goldAccent,
+            contentColor = SankalanTokens.Walnut900,
+          ),
+        modifier = Modifier.minimumInteractiveComponentSize().testTag("backup_restore_keep_copies_btn"),
+      ) {
+        Text(if (report.hasAnyConflict) strings.backupRestoreKeepCopiesBtn else strings.confirm)
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) { Text(strings.cancel, color = palette.textSecondary) }
+    },
+  )
 }
 
 @Composable

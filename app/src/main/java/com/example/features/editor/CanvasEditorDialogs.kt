@@ -67,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontStyle
@@ -75,6 +76,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.core.data.MediaStorageCleaner
 import com.example.core.i18n.LocalStrings
 import com.example.core.model.CanvasElement
 import com.example.core.model.Page
@@ -83,7 +85,6 @@ import com.example.ui.theme.LocalSankalanPalette
 import com.example.ui.theme.SankalanSpacing
 import com.example.ui.theme.SankalanTokens
 import com.example.ui.theme.resolveEditorFontFamily
-import java.io.File
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -341,6 +342,11 @@ fun PhotoCropAndFrameDialog(
             PhotoFrameStyle.CLEAN -> RoundedCornerShape(4.dp)
           }
 
+        val context = LocalContext.current
+        val safePreviewFile =
+          remember(photoFilePath, context) {
+            MediaStorageCleaner.resolveAllowedLocalMediaFileOrNull(context, photoFilePath)
+          }
         Box(
           modifier =
             Modifier
@@ -354,20 +360,22 @@ fun PhotoCropAndFrameDialog(
                 bottom = if (frameStyle == PhotoFrameStyle.POLAROID) 24.dp else 0.dp,
               ),
         ) {
-          AsyncImage(
-            model = File(photoFilePath),
-            contentDescription = "Photo preview",
-            contentScale = ContentScale.Crop,
-            modifier =
-              Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                  scaleX = cropZoom
-                  scaleY = cropZoom
-                  translationX = cropOffsetX * 80f
-                  translationY = cropOffsetY * 80f
-                },
-          )
+          if (safePreviewFile != null) {
+            AsyncImage(
+              model = safePreviewFile,
+              contentDescription = "Photo preview",
+              contentScale = ContentScale.Crop,
+              modifier =
+                Modifier
+                  .fillMaxSize()
+                  .graphicsLayer {
+                    scaleX = cropZoom
+                    scaleY = cropZoom
+                    translationX = cropOffsetX * 80f
+                    translationY = cropOffsetY * 80f
+                  },
+            )
+          }
         }
 
         Row(
