@@ -172,15 +172,12 @@ fun PaperSelectorPanel(
                     .background(parseHexColor(preset.tintHex))
                     .border(1.dp, palette.borderGold, CircleShape)
               )
-              IconButton(
-                onClick = { onToggleFavorite(preset.id) },
-                modifier = Modifier.size(24.dp),
-              ) {
+              IconButton(onClick = { onToggleFavorite(preset.id) }) {
                 Icon(
                   imageVector = if (isFav) Icons.Filled.Star else Icons.Outlined.StarBorder,
                   contentDescription = strings.studioCatFavorites,
                   tint = if (isFav) palette.goldAccent else palette.textSecondary,
-                  modifier = Modifier.size(16.dp),
+                  modifier = Modifier.size(18.dp),
                 )
               }
             }
@@ -238,15 +235,12 @@ fun TemplateSelectorPanel(
                   .background(parseHexColor(tpl.background.tintHex))
                   .border(1.dp, palette.borderGold, RoundedCornerShape(4.dp))
             )
-            IconButton(
-              onClick = { onToggleFavorite(tpl.id) },
-              modifier = Modifier.size(24.dp),
-            ) {
+            IconButton(onClick = { onToggleFavorite(tpl.id) }) {
               Icon(
                 imageVector = if (isFav) Icons.Filled.Star else Icons.Outlined.StarBorder,
                 contentDescription = null,
                 tint = if (isFav) palette.goldAccent else palette.textSecondary,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(18.dp),
               )
             }
           }
@@ -379,37 +373,56 @@ fun StudioAssetPackPanel(
             border = BorderStroke(1.dp, palette.borderSubtle),
             modifier =
               Modifier
-                .width(96.dp)
+                .width(126.dp)
                 .clip(MaterialTheme.shapes.small)
-                .clickable(role = Role.Button) { onInsertUpload(upload) },
+                .clickable(role = Role.Button) { onInsertUpload(upload) }
+                .testTag("editor_upload_${upload.id}"),
           ) {
             Column(
-              modifier = Modifier.padding(6.dp),
+              modifier = Modifier.padding(8.dp),
               horizontalAlignment = Alignment.CenterHorizontally,
-              verticalArrangement = Arrangement.spacedBy(4.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-              Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                IconButton(
-                  onClick = { onEditUpload(upload) },
-                  modifier = Modifier.size(24.dp),
-                ) {
-                  Icon(
-                    Icons.Outlined.Edit,
-                    contentDescription = strings.stickerEditExistingBtn,
-                    tint = palette.goldAccent,
-                    modifier = Modifier.size(14.dp),
+              Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = SankalanTokens.Paper.copy(alpha = 0.96f),
+                border = BorderStroke(1.dp, palette.borderGold.copy(alpha = 0.35f)),
+                modifier = Modifier.size(64.dp),
+              ) {
+                Box(modifier = Modifier.fillMaxWidth().padding(4.dp)) {
+                  StudioAssetGraphic(
+                    assetId = upload.id,
+                    elementType = "sticker",
+                    labelText = upload.title,
+                    blobRef = upload.filePath,
                   )
                 }
               }
-              Box(modifier = Modifier.size(56.dp)) {
-                StudioAssetGraphic(
-                  assetId = upload.id,
-                  elementType = "sticker",
-                  labelText = upload.title,
-                  blobRef = upload.filePath,
+              Text(upload.title, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+              OutlinedButton(
+                onClick = { onEditUpload(upload) },
+                border = BorderStroke(1.dp, palette.borderGold),
+                shape = RoundedCornerShape(999.dp),
+                modifier =
+                  Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .testTag("editor_edit_upload_${upload.id}"),
+              ) {
+                Icon(
+                  Icons.Outlined.Edit,
+                  contentDescription = null,
+                  tint = palette.goldAccent,
+                  modifier = Modifier.size(14.dp),
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                  text = strings.stickerEditExistingBtn,
+                  style = MaterialTheme.typography.labelSmall,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
                 )
               }
-              Text(upload.title, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
           }
         }
@@ -438,10 +451,10 @@ fun StudioAssetPackPanel(
             Surface(
               shape = MaterialTheme.shapes.small,
               color = palette.cardSurface,
-              border = BorderStroke(1.dp, palette.borderSubtle),
+              border = BorderStroke(1.dp, if (isFav) palette.borderGold else palette.borderSubtle),
               modifier =
                 Modifier
-                  .width(116.dp)
+                  .width(126.dp)
                   .clip(MaterialTheme.shapes.small)
                   .clickable(role = Role.Button) { onInsertAsset(asset) }
                   .testTag("editor_asset_${asset.id}"),
@@ -449,38 +462,46 @@ fun StudioAssetPackPanel(
               Column(
                 modifier = Modifier.padding(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
               ) {
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.End,
+                Surface(
+                  shape = RoundedCornerShape(8.dp),
+                  color = SankalanTokens.Paper.copy(alpha = 0.96f),
+                  border = BorderStroke(1.dp, palette.borderGold.copy(alpha = 0.35f)),
+                  modifier = Modifier.fillMaxWidth().height(52.dp),
                 ) {
-                  IconButton(
-                    onClick = { onToggleFavorite(asset.id) },
-                    modifier = Modifier.size(22.dp),
+                  Box(
+                    modifier = Modifier.fillMaxWidth().padding(6.dp),
+                    contentAlignment = Alignment.Center,
                   ) {
-                    Icon(
-                      imageVector = if (isFav) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                      contentDescription = null,
-                      tint = if (isFav) palette.goldAccent else palette.textSecondary,
-                      modifier = Modifier.size(15.dp),
+                    StudioAssetGraphic(
+                      assetId = asset.id,
+                      elementType = asset.elementType,
+                      labelText = if (isBangla) asset.defaultTextBn ?: asset.defaultTextEn else asset.defaultTextEn,
                     )
                   }
                 }
-                Box(modifier = Modifier.width(88.dp).height(44.dp)) {
-                  StudioAssetGraphic(
-                    assetId = asset.id,
-                    elementType = asset.elementType,
-                    labelText = if (isBangla) asset.defaultTextBn ?: asset.defaultTextEn else asset.defaultTextEn,
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Text(
+                    text = if (isBangla) asset.nameBn else asset.nameEn,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                   )
+                  IconButton(onClick = { onToggleFavorite(asset.id) }) {
+                    Icon(
+                      imageVector = if (isFav) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                      contentDescription = strings.studioCatFavorites,
+                      tint = if (isFav) palette.goldAccent else palette.textSecondary,
+                      modifier = Modifier.size(16.dp),
+                    )
+                  }
                 }
-                Text(
-                  text = if (isBangla) asset.nameBn else asset.nameEn,
-                  style = MaterialTheme.typography.labelSmall,
-                  color = palette.textPrimary,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
               }
             }
           }

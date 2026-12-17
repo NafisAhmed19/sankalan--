@@ -32,12 +32,103 @@ enum class PenKind(val id: String) {
   PENCIL("pencil"),
   MARKER("marker"),
   HIGHLIGHTER("highlighter"),
+  BRUSH("brush"),
   ERASER("eraser");
 
   companion object {
     fun fromId(id: String?): PenKind = entries.firstOrNull { it.id == id } ?: PEN
   }
 }
+
+enum class RongtuliBrushType(val id: String) {
+  WATERCOLOR("watercolor"),
+  ROUND_BRISTLE("round_bristle"),
+  FLAT_GOUACHE("flat_gouache"),
+  DRY_CALLIGRAPHY("dry_calligraphy"),
+  SPLATTER("splatter");
+
+  companion object {
+    fun fromId(id: String?): RongtuliBrushType =
+      entries.firstOrNull { it.id == id } ?: WATERCOLOR
+  }
+}
+
+data class MixedColorPreset(
+  val id: String,
+  val nameEn: String,
+  val nameBn: String,
+  val primaryHex: String,
+  val secondaryHex: String,
+  val tertiaryHex: String,
+)
+
+val RONGTULI_MIXED_COLORS =
+  listOf(
+    MixedColorPreset(
+      id = "sunset_flame",
+      nameEn = "Sunset Gold",
+      nameBn = "সূর্যাস্ত",
+      primaryHex = "#C84B31",
+      secondaryHex = "#E9B44C",
+      tertiaryHex = "#7A2E4D",
+    ),
+    MixedColorPreset(
+      id = "monsoon_teal",
+      nameEn = "Monsoon Blue",
+      nameBn = "বর্ষা নীল",
+      primaryHex = "#1E3A5F",
+      secondaryHex = "#2A9D8F",
+      tertiaryHex = "#8ECAE6",
+    ),
+    MixedColorPreset(
+      id = "lotus_blush",
+      nameEn = "Lotus Rose",
+      nameBn = "পদ্ম গোলাপি",
+      primaryHex = "#B5446E",
+      secondaryHex = "#E8998D",
+      tertiaryHex = "#F3D5B5",
+    ),
+    MixedColorPreset(
+      id = "krishnochura",
+      nameEn = "Krishnochura",
+      nameBn = "কৃষ্ণচূড়া",
+      primaryHex = "#B8291E",
+      secondaryHex = "#E76F51",
+      tertiaryHex = "#F4A261",
+    ),
+    MixedColorPreset(
+      id = "forest_moss",
+      nameEn = "Forest Moss",
+      nameBn = "শ্যামল অরণ্য",
+      primaryHex = "#345E37",
+      secondaryHex = "#74A57F",
+      tertiaryHex = "#D4A373",
+    ),
+    MixedColorPreset(
+      id = "twilight_plum",
+      nameEn = "Twilight",
+      nameBn = "গোধূলি",
+      primaryHex = "#4A2545",
+      secondaryHex = "#8E5572",
+      tertiaryHex = "#D9AE61",
+    ),
+    MixedColorPreset(
+      id = "walnut_sepia",
+      nameEn = "Sepia Mist",
+      nameBn = "সেপিয়া",
+      primaryHex = "#4A2C1D",
+      secondaryHex = "#9C6644",
+      tertiaryHex = "#E6CCB2",
+    ),
+    MixedColorPreset(
+      id = "peacock_plume",
+      nameEn = "Peacock",
+      nameBn = "ময়ূরপঙ্খী",
+      primaryHex = "#0B4F6C",
+      secondaryHex = "#1FA268",
+      tertiaryHex = "#E0B341",
+    ),
+  )
 
 enum class PhotoFrameStyle(val id: String) {
   CLEAN("clean"),
@@ -83,9 +174,12 @@ val EDITOR_INK_SWATCHES =
     "#593B2B", // Walnut Leather
     "#B08A4F", // Antique Gold
     "#A83E2B", // Terracotta / Crimson
+    "#D9822B", // Saffron Marigold
     "#5C7052", // Botanical Sage
+    "#1F7A8C", // Peacock Teal
     "#2A4365", // Midnight Indigo
     "#6B3FA0", // Royal Plum
+    "#C94A6A", // Lotus Rose
     "#E9C46A", // Warm Highlighter Amber
     "#F6EFE2", // Warm Ivory Ink (for Dark Papers)
   )
@@ -102,6 +196,9 @@ data class StrokePayload(
   val widthRatio: Float = 0.008f,
   val opacity: Float = 1f,
   val points: List<StrokePoint> = emptyList(),
+  val brushType: String? = null,
+  val secondaryColorHex: String? = null,
+  val tertiaryColorHex: String? = null,
 )
 
 data class ImageFramePayload(
@@ -307,6 +404,7 @@ data class LiveElementTransform(
   val rotationOverrideDeg: Float? = null,
   val rotationDeltaDeg: Float = 0f,
   val showRotationBadge: Boolean = false,
+  val isResizing: Boolean = false,
   val verticalGuides: List<Float> = emptyList(),
   val horizontalGuides: List<Float> = emptyList(),
 )
@@ -341,6 +439,21 @@ object CanvasTransformMath {
   }
 
   /**
+   * Computes a uniform aspect-ratio-preserving scale factor clamped safely within page bounds.
+   */
+  fun computeAspectLockedScale(
+    baseW: Float,
+    baseH: Float,
+    candidateZoom: Float,
+  ): Float {
+    val safeW = baseW.coerceAtLeast(0.02f)
+    val safeH = baseH.coerceAtLeast(0.02f)
+    val minScale = maxOf(0.05f / safeW, 0.03f / safeH)
+    val maxScale = minOf(0.98f / safeW, 0.94f / safeH).coerceAtLeast(minScale)
+    return candidateZoom.coerceIn(minScale, maxScale)
+  }
+
+  /**
    * Hit-tests a normalized canvas point against a possibly rotated element (and its active knobs).
    */
   fun hitTestElement(
@@ -349,23 +462,26 @@ object CanvasTransformMath {
     el: CanvasElement,
     canvasAspect: Float,
     isSelected: Boolean,
+    includeRotateHandle: Boolean = true,
+    bodyPadding: Float = 0.02f,
   ): ElementHitZone? {
     val (lx, ly) = toRotatedLocal(nx, ny, el, canvasAspect)
     val halfW = el.w * 0.5f
     val halfH = el.h * 0.5f
     if (isSelected) {
-      // Top-center rotate handle sits above top edge (approx -halfH - 0.055f)
-      val rotCenterY = -halfH - 0.055f
-      if (abs(lx) <= 0.10f && abs(ly - rotCenterY) <= 0.085f) {
-        return ElementHitZone.ROTATE_HANDLE
+      if (includeRotateHandle) {
+        // Top-center rotate handle sits above top edge (approx -halfH - 0.055f)
+        val rotCenterY = -halfH - 0.055f
+        if (abs(lx) <= 0.10f && abs(ly - rotCenterY) <= 0.085f) {
+          return ElementHitZone.ROTATE_HANDLE
+        }
       }
       // Bottom-right resize handle sits at (halfW, halfH)
       if (abs(lx - halfW) <= 0.095f && abs(ly - halfH) <= 0.095f) {
         return ElementHitZone.RESIZE_HANDLE
       }
     }
-    val pad = 0.02f
-    if (lx in (-halfW - pad)..(halfW + pad) && ly in (-halfH - pad)..(halfH + pad)) {
+    if (lx in (-halfW - bodyPadding)..(halfW + bodyPadding) && ly in (-halfH - bodyPadding)..(halfH + bodyPadding)) {
       return ElementHitZone.BODY
     }
     return null
@@ -393,8 +509,8 @@ object CanvasTransformMath {
       if (item.id !in transform.targetIds) {
         item
       } else if (item.id == transform.anchorElementId) {
-        val newW = (item.w * transform.scaleX).coerceIn(0.08f, 0.98f)
-        val newH = (item.h * transform.scaleY).coerceIn(0.04f, 0.94f)
+        val newW = (item.w * transform.scaleX).coerceIn(0.05f, 0.98f)
+        val newH = (item.h * transform.scaleY).coerceIn(0.03f, 0.94f)
         val cx = item.x + item.w * 0.5f + transform.dxNorm
         val cy = item.y + item.h * 0.5f + transform.dyNorm
         val nextRot = (((transform.rotationOverrideDeg ?: (item.rotation + transform.rotationDeltaDeg)) % 360f) + 360f) % 360f
@@ -421,9 +537,9 @@ object CanvasTransformMath {
     panDxNorm: Float,
     panDyNorm: Float,
   ): CanvasElement {
-    val safeZoom = zoomFactor.coerceIn(0.6f, 1.8f)
-    val nextW = (el.w * safeZoom).coerceIn(0.08f, 0.98f)
-    val nextH = (el.h * safeZoom).coerceIn(0.04f, 0.94f)
+    val safeZoom = computeAspectLockedScale(el.w, el.h, zoomFactor.coerceIn(0.6f, 1.8f))
+    val nextW = el.w * safeZoom
+    val nextH = el.h * safeZoom
     val dw = nextW - el.w
     val dh = nextH - el.h
     val nextX = (el.x - dw * 0.5f + panDxNorm).coerceIn(-0.25f, 0.96f)

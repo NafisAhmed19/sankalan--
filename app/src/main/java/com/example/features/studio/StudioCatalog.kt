@@ -144,8 +144,44 @@ val ASSET_PACK_3_EPHEMERA_SEASONAL: List<StudioAsset> =
     StudioAsset("season_golden_lantern", StudioCategory.SEASONAL, "sticker", "Festival Paper Lantern", "সোনালি ফানুস", "#E09F3E", "#A83E2B", 0.20f, 0.22f),
   )
 
+val ASSET_PACK_4_ARTISAN_COLLECTION: List<StudioAsset> =
+  listOf(
+    // Artisan Tapes
+    StudioAsset("tape_rickshaw_folk", StudioCategory.WASHI_TAPE, "tape", "Rickshaw Alpona Tape", "রিকশা আলপনা টেপ", "#C94A2B", "#DFC690", 0.36f, 0.06f),
+    StudioAsset("tape_golden_filigree", StudioCategory.WASHI_TAPE, "tape", "Golden Filigree Trim", "সোনালি জরি টেপ", "#B08A4F", "#FAF6EE", 0.36f, 0.06f),
+
+    // Artisan Frames
+    StudioAsset("frame_polaroid_gold", StudioCategory.FRAMES, "frame", "Keepsake Polaroid", "পোলারয়েড ফ্রেম", "#FAF6EE", "#B08A4F", 0.54f, 0.44f),
+    StudioAsset("frame_arch_window", StudioCategory.FRAMES, "frame", "Heritage Arch Window", "খিলান ফ্রেম", "#593B2B", "#DFC690", 0.56f, 0.42f),
+
+    // Artisan Labels
+    StudioAsset("label_bangla_smriti", StudioCategory.LABELS, "label", "Timeless Memory", "অমলিন স্মৃতি", "#5C7052", "#FAF6EE", 0.44f, 0.10f, "Timeless Memory", "অমলিন স্মৃতি"),
+    StudioAsset("label_midnight_note", StudioCategory.LABELS, "label", "Night Thoughts", "নিঝুম ভাবনা", "#2A4365", "#DFC690", 0.44f, 0.10f, "Night Thoughts", "নিঝুম ভাবনা"),
+    StudioAsset("label_love_letter", StudioCategory.LABELS, "label", "With Warmth", "ভালোবাসায়", "#A83E2B", "#FAF6EE", 0.42f, 0.10f, "With Warmth", "ভালোবাসায়"),
+
+    // Artisan Stamps
+    StudioAsset("stamp_compass_wander", StudioCategory.STAMPS, "sticker", "Wanderer Compass", "দিকচিহ্ন কম্পাস", "#2A4365", "#DFC690", 0.21f, 0.17f),
+    StudioAsset("stamp_heart_wax", StudioCategory.STAMPS, "sticker", "Crimson Heart Wax", "হৃদয় মোমের সীল", "#A83E2B", "#DFC690", 0.19f, 0.16f),
+    StudioAsset("stamp_hourglass_time", StudioCategory.STAMPS, "sticker", "Antique Hourglass", "সময়ের বালুঘড়ি", "#8E6F4E", "#E9C46A", 0.18f, 0.18f),
+
+    // Artisan Florals & Nature
+    StudioAsset("floral_kadam_blossom", StudioCategory.BOTANICAL_FLORALS, "sticker", "Monsoon Kadam", "বর্ষার কদম ফুল", "#E9C46A", "#4E6747", 0.22f, 0.20f),
+    StudioAsset("floral_jasmine_garland", StudioCategory.BOTANICAL_FLORALS, "sticker", "Jasmine Beli Sprig", "বেলি ফুলের ডাল", "#FAF6EE", "#5C7052", 0.24f, 0.20f),
+    StudioAsset("floral_butterfly_gold", StudioCategory.BOTANICAL_FLORALS, "sticker", "Golden Butterfly", "সোনালি প্রজাপতি", "#D9822B", "#241A16", 0.22f, 0.17f),
+
+    // Artisan Ephemera
+    StudioAsset("ephem_library_card", StudioCategory.EPHEMERA, "label", "Archival Library Card", "পুরোনো লাইব্রেরি কার্ড", "#F4EFE6", "#593B2B", 0.46f, 0.15f, "ARCHIVE · FOLIO", "সংগ্রহ · ফোলিও"),
+    StudioAsset("ephem_brass_paperclip", StudioCategory.EPHEMERA, "sticker", "Brass Page Clip", "পিতলের পেপার ক্লিপ", "#B08A4F", "#DFC690", 0.14f, 0.22f),
+
+    // Seasonal & Heritage Bangla Culture
+    StudioAsset("season_ekushey_bornomala", StudioCategory.SEASONAL, "sticker", "Ekushey Bornomala", "একুশের বর্ণমালা", "#241A16", "#A83E2B", 0.22f, 0.18f, "অ · আ", "অ · আ"),
+    StudioAsset("season_monsoon_umbrella", StudioCategory.SEASONAL, "sticker", "Rainy Day Umbrella", "বৃষ্টির দিনের ছাতা", "#2A4365", "#E09F3E", 0.22f, 0.20f),
+    StudioAsset("season_baul_ektara", StudioCategory.SEASONAL, "sticker", "Baul Ektara", "বাউল একতারা", "#8E6F4E", "#DFC690", 0.18f, 0.24f),
+    StudioAsset("season_shorot_kashphool", StudioCategory.SEASONAL, "sticker", "Autumn Kashphool", "শরতের কাশফুল", "#FAF6EE", "#708962", 0.22f, 0.22f),
+  )
+
 val ALL_STUDIO_ASSETS: List<StudioAsset> =
-  ASSET_PACK_1 + ASSET_PACK_2_FLORALS + ASSET_PACK_3_EPHEMERA_SEASONAL
+  ASSET_PACK_1 + ASSET_PACK_2_FLORALS + ASSET_PACK_3_EPHEMERA_SEASONAL + ASSET_PACK_4_ARTISAN_COLLECTION
 
 fun findStudioAsset(assetId: String?): StudioAsset? =
   ALL_STUDIO_ASSETS.firstOrNull { it.id == assetId }

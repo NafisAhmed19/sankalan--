@@ -11,6 +11,7 @@ import com.example.core.cloud.UserProfile
 import com.example.core.cloud.handleFirestoreError
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -85,7 +86,12 @@ class CloudAuthAndFeedbackViewModel(
 
   init {
     viewModelScope.launch {
-      repository.ensureUserProfileExists(displayNameOverride = initialDisplayNameOverride)
+      val firstAttempt =
+        repository.ensureUserProfileExists(displayNameOverride = initialDisplayNameOverride)
+      if (firstAttempt.isFailure) {
+        delay(2500L)
+        repository.ensureUserProfileExists(displayNameOverride = initialDisplayNameOverride)
+      }
     }
   }
 

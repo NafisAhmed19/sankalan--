@@ -128,16 +128,21 @@ class CloudAccountAndFeedbackRepository(
       val trimmed = newDisplayName.trim()
       require(trimmed.length in 1..60) { "Display name must be 1 to 60 characters." }
       docPath = "$COLLECTION_USERS/$uid"
-      db.collection(COLLECTION_USERS)
-        .document(uid)
-        .update(
-          mapOf(
-            "displayName" to trimmed,
-            "updatedAt" to FieldValue.serverTimestamp(),
+      val docRef = db.collection(COLLECTION_USERS).document(uid)
+      val snap = docRef.get().await()
+      if (!snap.exists()) {
+        ensureUserProfileExists(displayNameOverride = trimmed).map { Unit }
+      } else {
+        docRef
+          .update(
+            mapOf(
+              "displayName" to trimmed,
+              "updatedAt" to FieldValue.serverTimestamp(),
+            )
           )
-        )
-        .await()
-      Result.success(Unit)
+          .await()
+        Result.success(Unit)
+      }
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {

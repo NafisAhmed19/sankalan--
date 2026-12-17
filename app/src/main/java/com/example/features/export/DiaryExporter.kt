@@ -5,9 +5,12 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.DashPathEffect
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.text.Layout
@@ -26,13 +29,17 @@ import com.example.core.model.Page
 import com.example.core.model.ReadingLayout
 import com.example.features.editor.CanvasPayloadCodec
 import com.example.features.editor.PenKind
+import com.example.features.editor.RongtuliBrushType
 import com.example.features.editor.ShapeKind
+import com.example.features.editor.StrokePayload
 import com.example.features.studio.findPaperPreset
 import com.example.features.studio.findStudioAsset
 import java.io.File
 import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
@@ -454,23 +461,27 @@ object DiaryExporter {
         val payload = CanvasPayloadCodec.decodeStroke(el.strokePointsJson)
         if (payload != null && payload.points.isNotEmpty()) {
           val pen = PenKind.fromId(payload.tool)
-          val penPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = parseArgb(payload.colorHex, 0xFF302C29.toInt())
-            alpha =
-              when (pen) {
-                PenKind.HIGHLIGHTER -> (0.34f * alphaInt).toInt()
-                PenKind.PENCIL -> (0.72f * alphaInt).toInt()
-                else -> alphaInt
-              }
-            strokeCap = if (pen == PenKind.MARKER) Paint.Cap.SQUARE else Paint.Cap.ROUND
-            strokeWidth = (payload.widthRatio * w * 1.1f).coerceAtLeast(2f)
-          }
-          val pts = payload.points
-          if (pts.size == 1) {
-            canvas.drawCircle(pts[0].x * w, pts[0].y * h, penPaint.strokeWidth / 2f, penPaint)
+          if (pen == PenKind.BRUSH) {
+            drawRongtuliBrushOnExportCanvas(canvas, payload, w, h, el.opacity.coerceIn(0.05f, 1f))
           } else {
-            for (k in 0 until pts.lastIndex) {
-              canvas.drawLine(pts[k].x * w, pts[k].y * h, pts[k + 1].x * w, pts[k + 1].y * h, penPaint)
+            val penPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+              color = parseArgb(payload.colorHex, 0xFF302C29.toInt())
+              alpha =
+                when (pen) {
+                  PenKind.HIGHLIGHTER -> (0.34f * alphaInt).toInt()
+                  PenKind.PENCIL -> (0.72f * alphaInt).toInt()
+                  else -> alphaInt
+                }
+              strokeCap = if (pen == PenKind.MARKER) Paint.Cap.SQUARE else Paint.Cap.ROUND
+              strokeWidth = (payload.widthRatio * w * 1.1f).coerceAtLeast(2f)
+            }
+            val pts = payload.points
+            if (pts.size == 1) {
+              canvas.drawCircle(pts[0].x * w, pts[0].y * h, penPaint.strokeWidth / 2f, penPaint)
+            } else {
+              for (k in 0 until pts.lastIndex) {
+                canvas.drawLine(pts[k].x * w, pts[k].y * h, pts[k + 1].x * w, pts[k + 1].y * h, penPaint)
+              }
             }
           }
         }
@@ -487,6 +498,193 @@ object DiaryExporter {
       }
       canvas.restore()
     }
+  }
+
+  private fun drawRongtuliBrushOnExportCanvas(
+    canvas: Canvas,
+    payload: StrokePayload,
+    w: Float,
+    h: Float,
+    elementOpacity: Float,
+  ) {
+    val pts = payload.points
+    if (pts.isEmpty()) return
+    val brushType = RongtuliBrushType.fromId(payload.brushType)
+    val flow = (payload.opacity * elementOpacity).coerceIn(0.15f, 1.0f)
+    val primary = parseArgb(payload.colorHex, 0xFF302C29.toInt())
+    val hasExplicitMix = !payload.secondaryColorHex.isNullOrBlank()
+    val secondary = payload.secondaryColorHex?.let { parseArgb(it, primary) } ?: blendArgb(primary, 0xFFF6EFE2.toInt(), 0.28f)
+    val tertiary = payload.tertiaryColorHex?.let { parseArgb(it, secondary) }
+    val colorStops =
+      if (hasExplicitMix) listOfNotNull(primary, secondary, tertiary).toIntArray()
+      else intArrayOf(primary, secondary, primary)
+
+    val avgPressure = pts.map { it.pressure }.average().toFloat().coerceIn(0.3f, 1.35f)
+    val baseW = (payload.widthRatio * w * 1.45f * (0.72f + avgPressure * 0.45f)).coerceAtLeast(3.5f)
+
+    fun buildExportPath(dx: Float = 0f, dy: Float = 0f): Path =
+      Path().apply {
+        moveTo(pts[0].x * w + dx, pts[0].y * h + dy)
+        if (pts.size == 2) {
+          lineTo(pts[1].x * w + dx, pts[1].y * h + dy)
+        } else {
+          for (i in 1 until pts.lastIndex) {
+            val x0 = pts[i].x * w + dx
+            val y0 = pts[i].y * h + dy
+            val x1 = pts[i + 1].x * w + dx
+            val y1 = pts[i + 1].y * h + dy
+            quadTo(x0, y0, (x0 + x1) * 0.5f, (y0 + y1) * 0.5f)
+          }
+          lineTo(pts.last().x * w + dx, pts.last().y * h + dy)
+        }
+      }
+
+    val minX = pts.minOf { it.x } * w
+    val minY = pts.minOf { it.y } * h
+    val maxX = (pts.maxOf { it.x } * w).coerceAtLeast(minX + 18f)
+    val maxY = (pts.maxOf { it.y } * h).coerceAtLeast(minY + 18f)
+    val gradientShader = LinearGradient(minX, minY, maxX, maxY, colorStops, null, Shader.TileMode.CLAMP)
+
+    if (pts.size == 1) {
+      val cx = pts[0].x * w
+      val cy = pts[0].y * h
+      val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = primary
+        alpha = (0.75f * flow * 255).toInt().coerceIn(8, 255)
+      }
+      canvas.drawCircle(cx, cy, baseW * 0.7f, dotPaint)
+      return
+    }
+
+    val mainPath = buildExportPath()
+    val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      style = Paint.Style.STROKE
+      strokeCap = if (brushType == RongtuliBrushType.FLAT_GOUACHE) Paint.Cap.SQUARE else Paint.Cap.ROUND
+      strokeJoin = if (brushType == RongtuliBrushType.FLAT_GOUACHE) Paint.Join.BEVEL else Paint.Join.ROUND
+      shader = gradientShader
+    }
+
+    when (brushType) {
+      RongtuliBrushType.WATERCOLOR -> {
+        strokePaint.strokeWidth = baseW * 2.45f
+        strokePaint.alpha = (0.15f * flow * 255).toInt().coerceIn(6, 255)
+        canvas.drawPath(mainPath, strokePaint)
+
+        strokePaint.strokeWidth = baseW * 1.65f
+        strokePaint.alpha = (0.28f * flow * 255).toInt().coerceIn(10, 255)
+        canvas.drawPath(mainPath, strokePaint)
+
+        strokePaint.strokeWidth = baseW * 0.88f
+        strokePaint.alpha = (0.45f * flow * 255).toInt().coerceIn(14, 255)
+        canvas.drawPath(mainPath, strokePaint)
+
+        val step = (pts.size / 7).coerceAtLeast(1)
+        val bloomPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        for (i in pts.indices step step) {
+          val pt = pts[i]
+          val cx = pt.x * w
+          val cy = pt.y * h
+          val bc = colorStops[(i / step) % colorStops.size]
+          val r = baseW * (1.15f + (i % 3) * 0.28f)
+          val c1 = android.graphics.Color.argb((0.18f * flow * 255).toInt().coerceIn(5, 115), android.graphics.Color.red(bc), android.graphics.Color.green(bc), android.graphics.Color.blue(bc))
+          val c2 = android.graphics.Color.argb(0, android.graphics.Color.red(bc), android.graphics.Color.green(bc), android.graphics.Color.blue(bc))
+          bloomPaint.shader = RadialGradient(cx, cy, r, c1, c2, Shader.TileMode.CLAMP)
+          canvas.drawCircle(cx, cy, r, bloomPaint)
+        }
+      }
+      RongtuliBrushType.ROUND_BRISTLE -> {
+        strokePaint.strokeWidth = baseW * 1.40f
+        strokePaint.alpha = (0.36f * flow * 255).toInt().coerceIn(12, 255)
+        canvas.drawPath(mainPath, strokePaint)
+
+        val offsets = floatArrayOf(-0.42f, -0.20f, 0f, 0.20f, 0.42f)
+        val hairPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+          style = Paint.Style.STROKE
+          strokeCap = Paint.Cap.ROUND
+          strokeJoin = Paint.Join.ROUND
+        }
+        offsets.forEachIndexed { idx, factor ->
+          val shift = factor * baseW
+          val hp = buildExportPath(dx = shift * 0.65f, dy = shift)
+          hairPaint.color = colorStops[idx % colorStops.size]
+          hairPaint.alpha = ((if (idx == 2) 0.78f else 0.56f) * flow * 255).toInt().coerceIn(12, 255)
+          hairPaint.strokeWidth = (baseW * (if (idx == 2) 0.36f else 0.24f)).coerceAtLeast(1.5f)
+          canvas.drawPath(hp, hairPaint)
+        }
+      }
+      RongtuliBrushType.FLAT_GOUACHE -> {
+        strokePaint.strokeWidth = baseW * 1.85f
+        strokePaint.alpha = (0.90f * flow * 255).toInt().coerceIn(20, 255)
+        canvas.drawPath(mainPath, strokePaint)
+
+        val ridgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+          style = Paint.Style.STROKE
+          strokeCap = Paint.Cap.SQUARE
+          strokeJoin = Paint.Join.BEVEL
+          color = tertiary ?: secondary
+          alpha = (0.55f * flow * 255).toInt().coerceIn(15, 255)
+          strokeWidth = (baseW * 0.52f).coerceAtLeast(2f)
+        }
+        canvas.drawPath(buildExportPath(dx = baseW * 0.20f, dy = -baseW * 0.18f), ridgePaint)
+      }
+      RongtuliBrushType.DRY_CALLIGRAPHY -> {
+        strokePaint.strokeWidth = baseW * 1.05f
+        strokePaint.alpha = (0.76f * flow * 255).toInt().coerceIn(18, 255)
+        canvas.drawPath(mainPath, strokePaint)
+
+        val dashA = DashPathEffect(floatArrayOf(baseW * 1.5f, baseW * 0.65f, baseW * 0.6f, baseW * 0.9f), 0f)
+        val dashB = DashPathEffect(floatArrayOf(baseW * 0.85f, baseW * 0.8f, baseW * 1.9f, baseW * 0.55f), baseW * 0.7f)
+        val streaks =
+          listOf(
+            Triple(-baseW * 0.34f, baseW * 0.26f, dashA),
+            Triple(baseW * 0.32f, -baseW * 0.24f, dashB),
+            Triple(baseW * 0.14f, baseW * 0.34f, dashA),
+          )
+        val dryPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+          style = Paint.Style.STROKE
+          strokeCap = Paint.Cap.BUTT
+          strokeWidth = (baseW * 0.28f).coerceAtLeast(1.5f)
+        }
+        streaks.forEachIndexed { idx, (dx, dy, effect) ->
+          dryPaint.color = colorStops[(idx + 1) % colorStops.size]
+          dryPaint.alpha = (0.64f * flow * 255).toInt().coerceIn(14, 255)
+          dryPaint.pathEffect = effect
+          canvas.drawPath(buildExportPath(dx = dx, dy = dy), dryPaint)
+        }
+      }
+      RongtuliBrushType.SPLATTER -> {
+        strokePaint.strokeWidth = baseW * 0.75f
+        strokePaint.alpha = (0.32f * flow * 255).toInt().coerceIn(10, 255)
+        canvas.drawPath(mainPath, strokePaint)
+
+        val dropPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val stride = (pts.size / 26).coerceAtLeast(1)
+        for (i in pts.indices step stride) {
+          val pt = pts[i]
+          val cx = pt.x * w
+          val cy = pt.y * h
+          val dropsHere = 3 + (i % 3)
+          for (d in 0 until dropsHere) {
+            val seed = abs(pt.x * 1397f + pt.y * 733f + i * 19f + d * 53f)
+            val angle = ((seed * 2.17f) % (2.0 * PI)).toFloat()
+            val dist = baseW * (0.35f + ((seed * 0.41f) % 2.15f))
+            val dropR = (baseW * (0.07f + ((seed * 0.23f) % 0.24f))).coerceAtLeast(1.5f)
+            dropPaint.color = colorStops[(i + d) % colorStops.size]
+            dropPaint.alpha = (((0.45f + ((seed * 0.13f) % 0.45f)) * flow) * 255).toInt().coerceIn(15, 242)
+            canvas.drawCircle(cx + cos(angle) * dist, cy + sin(angle) * dist, dropR, dropPaint)
+          }
+        }
+      }
+    }
+  }
+
+  @ColorInt
+  private fun blendArgb(@ColorInt a: Int, @ColorInt b: Int, t: Float): Int {
+    val clamped = t.coerceIn(0f, 1f)
+    val r = (android.graphics.Color.red(a) * (1f - clamped) + android.graphics.Color.red(b) * clamped).toInt()
+    val g = (android.graphics.Color.green(a) * (1f - clamped) + android.graphics.Color.green(b) * clamped).toInt()
+    val bl = (android.graphics.Color.blue(a) * (1f - clamped) + android.graphics.Color.blue(b) * clamped).toInt()
+    return android.graphics.Color.argb(255, r, g, bl)
   }
 
   private fun drawElementOnCanvas(

@@ -186,6 +186,36 @@ fun StudioAssetGraphic(
                 x += 19.dp.toPx()
               }
             }
+            "tape_rickshaw_folk" -> {
+              var x = 6.dp.toPx()
+              val step = 18.dp.toPx()
+              var toggle = true
+              while (x < size.width - 4.dp.toPx()) {
+                val cy = size.height * 0.5f
+                val d = 5.dp.toPx()
+                val diamond =
+                  Path().apply {
+                    moveTo(x, cy - d)
+                    lineTo(x + d, cy)
+                    lineTo(x, cy + d)
+                    lineTo(x - d, cy)
+                    close()
+                  }
+                drawPath(diamond, color = if (toggle) secondary else Color(0xFF2A4365).copy(alpha = 0.85f))
+                drawCircle(color = SankalanTokens.Cream, radius = 1.6.dp.toPx(), center = Offset(x, cy))
+                x += step
+                toggle = !toggle
+              }
+            }
+            "tape_golden_filigree" -> {
+              var x = 6.dp.toPx()
+              val step = 12.dp.toPx()
+              while (x < size.width - 2.dp.toPx()) {
+                drawCircle(color = secondary.copy(alpha = 0.85f), radius = 3.6.dp.toPx(), center = Offset(x, size.height * 0.5f), style = Stroke(width = 1.2.dp.toPx()))
+                drawCircle(color = secondary, radius = 1.3.dp.toPx(), center = Offset(x, size.height * 0.5f))
+                x += step
+              }
+            }
             else -> {
               drawLine(
                 color = secondary.copy(alpha = 0.72f),
@@ -210,6 +240,53 @@ fun StudioAssetGraphic(
       Canvas(modifier = modifier.fillMaxSize()) {
         val pad = 4.dp.toPx()
         when (assetId) {
+          "frame_polaroid_gold" -> {
+            drawRoundRect(
+              color = primary,
+              cornerRadius = CornerRadius(4.dp.toPx()),
+            )
+            drawRoundRect(
+              color = secondary,
+              cornerRadius = CornerRadius(4.dp.toPx()),
+              style = Stroke(width = 1.6.dp.toPx()),
+            )
+            val innerPad = (size.minDimension * 0.11f).coerceAtLeast(5.dp.toPx())
+            val bottomMat = (size.height * 0.25f).coerceAtLeast(10.dp.toPx())
+            val photoH = (size.height - innerPad - bottomMat).coerceAtLeast(8f)
+            drawRoundRect(
+              color = Color(0xFFE7DAC2).copy(alpha = 0.45f),
+              topLeft = Offset(innerPad, innerPad),
+              size = Size((size.width - innerPad * 2).coerceAtLeast(8f), photoH),
+              cornerRadius = CornerRadius(2.dp.toPx()),
+            )
+            drawRoundRect(
+              color = secondary.copy(alpha = 0.8f),
+              topLeft = Offset(innerPad, innerPad),
+              size = Size((size.width - innerPad * 2).coerceAtLeast(8f), photoH),
+              cornerRadius = CornerRadius(2.dp.toPx()),
+              style = Stroke(width = 1.2.dp.toPx()),
+            )
+          }
+          "frame_arch_window" -> {
+            val archInset = 4.dp.toPx()
+            val archTopY = size.height * 0.34f
+            val archPath =
+              Path().apply {
+                moveTo(archInset, size.height - archInset)
+                lineTo(archInset, archTopY)
+                quadraticTo(size.width * 0.5f, -size.height * 0.08f, size.width - archInset, archTopY)
+                lineTo(size.width - archInset, size.height - archInset)
+                close()
+              }
+            drawPath(archPath, color = secondary.copy(alpha = 0.16f))
+            drawPath(archPath, color = primary, style = Stroke(width = 2.4.dp.toPx(), join = StrokeJoin.Round))
+            drawLine(
+              color = secondary,
+              start = Offset(archInset + 4.dp.toPx(), size.height - archInset - 4.dp.toPx()),
+              end = Offset(size.width - archInset - 4.dp.toPx(), size.height - archInset - 4.dp.toPx()),
+              strokeWidth = 1.5.dp.toPx(),
+            )
+          }
           "frame_vintage_stamp" -> {
             val dash = PathEffect.dashPathEffect(floatArrayOf(9f, 5f), 0f)
             drawRoundRect(
@@ -336,6 +413,22 @@ fun StudioAssetGraphic(
           modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 4.dp),
           contentAlignment = Alignment.Center,
         ) {
+          if (assetId == "ephem_library_card") {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+              drawLine(
+                color = SankalanTokens.Terracotta.copy(alpha = 0.65f),
+                start = Offset(2.dp.toPx(), size.height * 0.24f),
+                end = Offset(size.width - 2.dp.toPx(), size.height * 0.24f),
+                strokeWidth = 1.1.dp.toPx(),
+              )
+              drawLine(
+                color = Color(0xFF2A4365).copy(alpha = 0.25f),
+                start = Offset(2.dp.toPx(), size.height * 0.78f),
+                end = Offset(size.width - 2.dp.toPx(), size.height * 0.78f),
+                strokeWidth = 0.8.dp.toPx(),
+              )
+            }
+          }
           Text(
             text = labelText?.takeIf { it.isNotBlank() } ?: catalogAsset?.defaultTextEn ?: "Label",
             fontFamily = NotoSerifBengaliFontFamily,
@@ -390,6 +483,84 @@ fun StudioAssetGraphic(
                 center = Offset(cx, cy),
                 style = Stroke(width = 0.8.dp.toPx()),
               )
+            }
+            "stamp_heart_wax" -> {
+              drawCircle(color = Color.Black.copy(alpha = 0.24f), radius = r * 1.02f, center = Offset(cx + 2.dp.toPx(), cy + 2.dp.toPx()))
+              for (lobe in 0 until 10) {
+                val rad = Math.toRadians(lobe * 36.0)
+                drawCircle(
+                  color = primary,
+                  radius = r * 0.24f,
+                  center = Offset(cx + (r * 0.80f * cos(rad)).toFloat(), cy + (r * 0.80f * sin(rad)).toFloat()),
+                )
+              }
+              drawCircle(
+                brush = Brush.radialGradient(
+                  colors = listOf(primary.copy(alpha = 0.95f), primary, crispOutline.copy(alpha = 0.58f)),
+                  center = Offset(cx - r * 0.18f, cy - r * 0.18f),
+                  radius = r * 1.1f,
+                ),
+                radius = r * 0.90f,
+                center = Offset(cx, cy),
+              )
+              drawCircle(color = secondary.copy(alpha = 0.85f), radius = r * 0.72f, center = Offset(cx, cy), style = Stroke(width = 1.4.dp.toPx()))
+              val heart =
+                Path().apply {
+                  moveTo(cx, cy + r * 0.36f)
+                  cubicTo(cx - r * 0.52f, cy + r * 0.05f, cx - r * 0.46f, cy - r * 0.42f, cx, cy - r * 0.16f)
+                  cubicTo(cx + r * 0.46f, cy - r * 0.42f, cx + r * 0.52f, cy + r * 0.05f, cx, cy + r * 0.36f)
+                  close()
+                }
+              drawPath(heart, color = secondary)
+            }
+            "stamp_compass_wander" -> {
+              drawCircle(color = secondary.copy(alpha = 0.82f), radius = r * 0.94f, center = Offset(cx, cy))
+              drawCircle(color = primary, radius = r * 0.92f, center = Offset(cx, cy), style = Stroke(width = 2.dp.toPx()))
+              drawCircle(color = primary.copy(alpha = 0.65f), radius = r * 0.72f, center = Offset(cx, cy), style = Stroke(width = 1.dp.toPx()))
+              for (p in 0 until 4) {
+                rotate(degrees = p * 90f, pivot = Offset(cx, cy)) {
+                  val needle =
+                    Path().apply {
+                      moveTo(cx, cy - r * 0.82f)
+                      lineTo(cx + r * 0.16f, cy)
+                      lineTo(cx, cy)
+                      close()
+                    }
+                  drawPath(needle, color = if (p == 0) SankalanTokens.Terracotta else primary)
+                  val backNeedle =
+                    Path().apply {
+                      moveTo(cx, cy - r * 0.82f)
+                      lineTo(cx - r * 0.16f, cy)
+                      lineTo(cx, cy)
+                      close()
+                    }
+                  drawPath(backNeedle, color = primary.copy(alpha = 0.55f))
+                }
+              }
+              drawCircle(color = SankalanTokens.Cream, radius = r * 0.12f, center = Offset(cx, cy))
+            }
+            "stamp_hourglass_time" -> {
+              drawCircle(color = secondary.copy(alpha = 0.25f), radius = r * 0.92f, center = Offset(cx, cy))
+              val topTri =
+                Path().apply {
+                  moveTo(cx - r * 0.48f, cy - r * 0.68f)
+                  lineTo(cx + r * 0.48f, cy - r * 0.68f)
+                  lineTo(cx, cy)
+                  close()
+                }
+              val botTri =
+                Path().apply {
+                  moveTo(cx, cy)
+                  lineTo(cx + r * 0.48f, cy + r * 0.68f)
+                  lineTo(cx - r * 0.48f, cy + r * 0.68f)
+                  close()
+                }
+              drawPath(topTri, color = secondary.copy(alpha = 0.6f))
+              drawPath(botTri, color = secondary)
+              drawPath(topTri, color = primary, style = Stroke(width = 1.8.dp.toPx(), join = StrokeJoin.Round))
+              drawPath(botTri, color = primary, style = Stroke(width = 1.8.dp.toPx(), join = StrokeJoin.Round))
+              drawLine(color = primary, start = Offset(cx - r * 0.58f, cy - r * 0.72f), end = Offset(cx + r * 0.58f, cy - r * 0.72f), strokeWidth = 2.6.dp.toPx(), cap = StrokeCap.Round)
+              drawLine(color = primary, start = Offset(cx - r * 0.58f, cy + r * 0.72f), end = Offset(cx + r * 0.58f, cy + r * 0.72f), strokeWidth = 2.6.dp.toPx(), cap = StrokeCap.Round)
             }
             "stamp_postage_dhaka" -> {
               drawRoundRect(
@@ -497,7 +668,6 @@ fun StudioAssetGraphic(
             }
             "floral_shapla_lotus", "floral_peony_blush", "season_autumn_shiuli" -> {
               val petalCount = if (assetId == "season_autumn_shiuli") 6 else 8
-              // Subtle backdrop halo so white/blush petals remain crisp on ivory parchment
               drawCircle(color = crispOutline.copy(alpha = 0.08f), radius = r * 0.92f, center = Offset(cx, cy))
               for (p in 0 until petalCount) {
                 val deg = p * (360f / petalCount)
@@ -518,6 +688,59 @@ fun StudioAssetGraphic(
               drawCircle(color = secondary, radius = r * 0.30f, center = Offset(cx, cy))
               drawCircle(color = crispOutline.copy(alpha = 0.55f), radius = r * 0.30f, center = Offset(cx, cy), style = Stroke(width = 1.2.dp.toPx()))
               drawCircle(color = SankalanTokens.AntiqueGold, radius = r * 0.14f, center = Offset(cx, cy))
+            }
+            "floral_kadam_blossom" -> {
+              // Stem + twin emerald leaves + spiky golden-white kadam flower globe
+              drawLine(color = secondary, start = Offset(cx, cy + r * 0.2f), end = Offset(cx - r * 0.15f, cy + r * 0.92f), strokeWidth = 2.6.dp.toPx(), cap = StrokeCap.Round)
+              drawOval(color = secondary, topLeft = Offset(cx - r * 0.85f, cy + r * 0.20f), size = Size(r * 0.68f, r * 0.36f))
+              drawOval(color = secondary, topLeft = Offset(cx + r * 0.16f, cy + r * 0.24f), size = Size(r * 0.68f, r * 0.36f))
+              val kc = Offset(cx, cy - r * 0.12f)
+              for (a in 0 until 20) {
+                val rad = Math.toRadians(a * 18.0)
+                val sx = kc.x + (r * 0.64f * cos(rad)).toFloat()
+                val sy = kc.y + (r * 0.64f * sin(rad)).toFloat()
+                drawLine(color = SankalanTokens.Cream, start = kc, end = Offset(sx, sy), strokeWidth = 1.6.dp.toPx(), cap = StrokeCap.Round)
+                drawCircle(color = primary, radius = 1.6.dp.toPx(), center = Offset(sx, sy))
+              }
+              drawCircle(color = primary, radius = r * 0.44f, center = kc)
+              drawCircle(color = SankalanTokens.Terracotta.copy(alpha = 0.35f), radius = r * 0.44f, center = kc, style = Stroke(width = 1.dp.toPx()))
+            }
+            "floral_jasmine_garland" -> {
+              drawLine(color = secondary, start = Offset(cx - r * 0.72f, cy + r * 0.72f), end = Offset(cx + r * 0.68f, cy - r * 0.68f), strokeWidth = 2.4.dp.toPx(), cap = StrokeCap.Round)
+              listOf(
+                Offset(cx - r * 0.34f, cy + r * 0.26f),
+                Offset(cx + r * 0.04f, cy - r * 0.06f),
+                Offset(cx + r * 0.38f, cy - r * 0.42f),
+              ).forEach { bud ->
+                for (p in 0 until 6) {
+                  val rad = Math.toRadians(p * 60.0)
+                  drawCircle(color = primary, radius = r * 0.14f, center = Offset(bud.x + (r * 0.20f * cos(rad)).toFloat(), bud.y + (r * 0.20f * sin(rad)).toFloat()))
+                }
+                drawCircle(color = SankalanTokens.AntiqueGold, radius = r * 0.10f, center = bud)
+              }
+            }
+            "floral_butterfly_gold" -> {
+              // Symmetric butterfly wings with delicate dark trim
+              listOf(-1f, 1f).forEach { dir ->
+                drawOval(
+                  color = primary,
+                  topLeft = Offset(if (dir < 0) cx - r * 0.92f else cx + r * 0.06f, cy - r * 0.72f),
+                  size = Size(r * 0.86f, r * 0.72f),
+                )
+                drawOval(
+                  color = secondary.copy(alpha = 0.75f),
+                  topLeft = Offset(if (dir < 0) cx - r * 0.92f else cx + r * 0.06f, cy - r * 0.72f),
+                  size = Size(r * 0.86f, r * 0.72f),
+                  style = Stroke(width = 1.4.dp.toPx()),
+                )
+                drawOval(
+                  color = primary.copy(alpha = 0.86f),
+                  topLeft = Offset(if (dir < 0) cx - r * 0.72f else cx + r * 0.06f, cy + r * 0.02f),
+                  size = Size(r * 0.66f, r * 0.56f),
+                )
+                drawCircle(color = SankalanTokens.Cream, radius = r * 0.12f, center = Offset(cx + dir * r * 0.52f, cy - r * 0.36f))
+              }
+              drawLine(color = secondary, start = Offset(cx, cy - r * 0.54f), end = Offset(cx, cy + r * 0.56f), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
             }
             "floral_marigold_garland", "floral_gold_wreath" -> {
               drawCircle(color = secondary, radius = r * 0.80f, center = Offset(cx, cy), style = Stroke(width = 3.dp.toPx()))
@@ -540,6 +763,85 @@ fun StudioAssetGraphic(
                 drawCircle(color = crispOutline.copy(alpha = 0.45f), radius = r * 0.24f, center = Offset(lx, y), style = Stroke(width = 1.dp.toPx()))
                 drawCircle(color = primary, radius = r * 0.24f, center = Offset(rx, y - r * 0.07f))
                 drawCircle(color = crispOutline.copy(alpha = 0.45f), radius = r * 0.24f, center = Offset(rx, y - r * 0.07f), style = Stroke(width = 1.dp.toPx()))
+              }
+            }
+            "ephem_brass_paperclip" -> {
+              drawRoundRect(
+                color = primary,
+                topLeft = Offset(cx - r * 0.36f, cy - r * 0.86f),
+                size = Size(r * 0.72f, r * 1.72f),
+                cornerRadius = CornerRadius(r * 0.36f),
+                style = Stroke(width = 2.6.dp.toPx()),
+              )
+              drawRoundRect(
+                color = secondary,
+                topLeft = Offset(cx - r * 0.18f, cy - r * 0.56f),
+                size = Size(r * 0.36f, r * 1.12f),
+                cornerRadius = CornerRadius(r * 0.18f),
+                style = Stroke(width = 2.dp.toPx()),
+              )
+            }
+            "season_ekushey_bornomala" -> {
+              drawCircle(color = primary, radius = r * 0.94f, center = Offset(cx, cy))
+              drawCircle(color = secondary, radius = r * 0.72f, center = Offset(cx, cy))
+              drawCircle(color = SankalanTokens.Cream, radius = r * 0.88f, center = Offset(cx, cy), style = Stroke(width = 1.4.dp.toPx()))
+            }
+            "season_monsoon_umbrella" -> {
+              val canopy =
+                Path().apply {
+                  moveTo(cx - r * 0.86f, cy + r * 0.06f)
+                  quadraticTo(cx, cy - r * 1.04f, cx + r * 0.86f, cy + r * 0.06f)
+                  close()
+                }
+              drawPath(canopy, color = primary)
+              drawPath(canopy, color = secondary, style = Stroke(width = 1.8.dp.toPx(), join = StrokeJoin.Round))
+              drawLine(color = secondary, start = Offset(cx, cy - r * 0.60f), end = Offset(cx, cy + r * 0.74f), strokeWidth = 2.4.dp.toPx(), cap = StrokeCap.Round)
+              drawArc(
+                color = secondary,
+                startAngle = 0f,
+                sweepAngle = 180f,
+                useCenter = false,
+                topLeft = Offset(cx, cy + r * 0.62f),
+                size = Size(r * 0.30f, r * 0.24f),
+                style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round),
+              )
+              listOf(
+                Offset(cx - r * 0.56f, cy + r * 0.44f),
+                Offset(cx - r * 0.28f, cy + r * 0.64f),
+                Offset(cx + r * 0.46f, cy + r * 0.48f),
+              ).forEach { drop ->
+                drawLine(color = Color(0xFF6B9AC4), start = drop, end = Offset(drop.x - 2.dp.toPx(), drop.y + 5.dp.toPx()), strokeWidth = 1.6.dp.toPx(), cap = StrokeCap.Round)
+              }
+            }
+            "season_baul_ektara" -> {
+              // Folk bamboo Y-fork + golden gourd resonator + single tuned string
+              drawLine(color = primary, start = Offset(cx - r * 0.34f, cy - r * 0.76f), end = Offset(cx - r * 0.14f, cy + r * 0.34f), strokeWidth = 2.6.dp.toPx(), cap = StrokeCap.Round)
+              drawLine(color = primary, start = Offset(cx + r * 0.34f, cy - r * 0.76f), end = Offset(cx + r * 0.14f, cy + r * 0.34f), strokeWidth = 2.6.dp.toPx(), cap = StrokeCap.Round)
+              drawCircle(color = secondary, radius = r * 0.12f, center = Offset(cx, cy - r * 0.74f))
+              drawCircle(color = primary, radius = r * 0.42f, center = Offset(cx, cy + r * 0.48f))
+              drawCircle(color = crispOutline.copy(alpha = 0.5f), radius = r * 0.42f, center = Offset(cx, cy + r * 0.48f), style = Stroke(width = 1.4.dp.toPx()))
+              drawLine(color = SankalanTokens.Cream, start = Offset(cx, cy - r * 0.72f), end = Offset(cx, cy + r * 0.48f), strokeWidth = 1.2.dp.toPx())
+            }
+            "season_shorot_kashphool" -> {
+              listOf(-0.28f, 0.24f).forEach { dx ->
+                drawLine(
+                  color = secondary,
+                  start = Offset(cx + r * dx * 0.3f, cy + r * 0.88f),
+                  end = Offset(cx + r * dx, cy - r * 0.78f),
+                  strokeWidth = 2.2.dp.toPx(),
+                  cap = StrokeCap.Round,
+                )
+                drawOval(
+                  color = primary,
+                  topLeft = Offset(cx + r * dx - r * 0.18f, cy - r * 0.84f),
+                  size = Size(r * 0.36f, r * 0.76f),
+                )
+                drawOval(
+                  color = secondary.copy(alpha = 0.45f),
+                  topLeft = Offset(cx + r * dx - r * 0.18f, cy - r * 0.84f),
+                  size = Size(r * 0.36f, r * 0.76f),
+                  style = Stroke(width = 1.dp.toPx()),
+                )
               }
             }
             "season_monsoon_boat" -> {
@@ -611,8 +913,13 @@ fun StudioAssetGraphic(
             text = stampTitle,
             fontFamily = NotoSerifBengaliFontFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = if (stampTitle.length <= 2) 17.sp else 9.5.sp,
-            color = if (assetId == "stamp_wax_sankalan") secondary else primary,
+            fontSize = if (stampTitle.length <= 2) 17.sp else if (assetId == "season_ekushey_bornomala") 13.sp else 9.5.sp,
+            color =
+              when (assetId) {
+                "stamp_wax_sankalan" -> secondary
+                "season_ekushey_bornomala" -> SankalanTokens.Cream
+                else -> primary
+              },
             textAlign = TextAlign.Center,
             maxLines = 2,
           )

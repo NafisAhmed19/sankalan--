@@ -234,29 +234,62 @@ fun StudioScreen(
       ) {
         // Header + Zero-permission User Sticker Upload CTA
         item {
-          Column(verticalArrangement = Arrangement.spacedBy(SankalanSpacing.sm)) {
-            Text(
-              text = strings.studioPreviewTitle,
-              style = MaterialTheme.typography.headlineMedium,
-              color = palette.textPrimary,
-            )
-            Text(
-              text = strings.studioPreviewBody,
-              style = MaterialTheme.typography.bodyMedium,
-              color = palette.textSecondary,
-            )
-            OutlinedButton(
-              onClick = {
-                AppLockSessionGuard.skipNextBackgroundRelock()
-                pickAssetLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-              },
-              border = BorderStroke(1.dp, palette.borderGold),
-              shape = MaterialTheme.shapes.small,
-              modifier = Modifier.minimumInteractiveComponentSize().testTag("studio_upload_button"),
+          Surface(
+            shape = MaterialTheme.shapes.medium,
+            color = palette.cardSurface,
+            border = BorderStroke(1.dp, palette.borderGold.copy(alpha = 0.65f)),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Column(
+              modifier = Modifier.padding(SankalanSpacing.md),
+              verticalArrangement = Arrangement.spacedBy(SankalanSpacing.sm),
             ) {
-              Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, tint = palette.goldAccent, modifier = Modifier.size(18.dp))
-              Spacer(modifier = Modifier.width(6.dp))
-              Text(strings.studioUploadAssetButton, color = palette.textPrimary)
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Text(
+                  text = strings.studioPreviewTitle,
+                  style = MaterialTheme.typography.headlineMedium,
+                  color = palette.textPrimary,
+                  modifier = Modifier.weight(1f),
+                )
+                Surface(
+                  shape = RoundedCornerShape(16.dp),
+                  color = palette.goldAccent.copy(alpha = 0.16f),
+                  border = BorderStroke(1.dp, palette.borderGold),
+                ) {
+                  Text(
+                    text = formatNumber(ALL_STUDIO_ASSETS.size + PAPER_PRESETS.size + PAGE_TEMPLATES.size, numeralStyle),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.goldAccent,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                  )
+                }
+              }
+              Text(
+                text = strings.studioPreviewBody,
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.textSecondary,
+              )
+              Button(
+                onClick = {
+                  AppLockSessionGuard.skipNextBackgroundRelock()
+                  pickAssetLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                },
+                colors =
+                  ButtonDefaults.buttonColors(
+                    containerColor = palette.goldAccent,
+                    contentColor = SankalanTokens.Walnut900,
+                  ),
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier.minimumInteractiveComponentSize().testTag("studio_upload_button"),
+              ) {
+                Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(strings.studioUploadAssetButton)
+              }
             }
           }
         }
@@ -355,13 +388,10 @@ fun StudioScreen(
                             .background(parseHexColor(tpl.background.tintHex))
                             .border(1.dp, palette.borderGold, RoundedCornerShape(4.dp))
                       )
-                      IconButton(
-                        onClick = { favoriteIds = store.toggleFavorite(tpl.id) },
-                        modifier = Modifier.size(28.dp),
-                      ) {
+                      IconButton(onClick = { favoriteIds = store.toggleFavorite(tpl.id) }) {
                         Icon(
                           imageVector = if (isFav) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                          contentDescription = null,
+                          contentDescription = strings.studioCatFavorites,
                           tint = if (isFav) palette.goldAccent else palette.textSecondary,
                           modifier = Modifier.size(18.dp),
                         )
@@ -436,15 +466,12 @@ fun StudioScreen(
                         maxLines = 1,
                       )
                     }
-                    IconButton(
-                      onClick = { favoriteIds = store.toggleFavorite(preset.id) },
-                      modifier = Modifier.size(28.dp),
-                    ) {
+                    IconButton(onClick = { favoriteIds = store.toggleFavorite(preset.id) }) {
                       Icon(
                         imageVector = if (isFav) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                        contentDescription = null,
+                        contentDescription = strings.studioCatFavorites,
                         tint = if (isFav) palette.goldAccent else palette.textSecondary,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(18.dp),
                       )
                     }
                   }
@@ -455,54 +482,79 @@ fun StudioScreen(
           }
         }
 
-        // Asset Pack 1 (Tapes, Frames, Labels, Stamps)
+        // Asset Packs (Tapes, Frames, Labels, Stamps, Florals, Ephemera, Seasonal)
         if (visibleAssets.isNotEmpty()) {
           item {
-            Text(text = strings.editorToolStudioAssets, style = MaterialTheme.typography.titleMedium, color = palette.goldAccent)
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(text = strings.editorToolStudioAssets, style = MaterialTheme.typography.titleMedium, color = palette.goldAccent)
+              Text(
+                text = formatNumber(visibleAssets.size, numeralStyle),
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.textSecondary,
+              )
+            }
           }
           items(visibleAssets.chunked(cols), key = { "asset_${it.first().id}" }) { row ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(SankalanSpacing.sm)) {
               row.forEach { asset ->
                 val isFav = asset.id in favoriteIds
                 Surface(
-                  shape = MaterialTheme.shapes.small,
+                  shape = MaterialTheme.shapes.medium,
                   color = palette.cardSurface,
-                  border = BorderStroke(1.dp, palette.borderSubtle),
+                  border = BorderStroke(1.dp, if (isFav) palette.borderGold else palette.borderSubtle),
                   modifier =
                     Modifier
                       .weight(1f)
-                      .clip(MaterialTheme.shapes.small)
+                      .clip(MaterialTheme.shapes.medium)
                       .clickable(role = Role.Button) { pendingApplyAction = StudioApplyAction.InsertPackAsset(asset) },
                 ) {
                   Column(
-                    modifier = Modifier.padding(SankalanSpacing.sm),
+                    modifier = Modifier.padding(horizontal = SankalanSpacing.sm, vertical = SankalanSpacing.sm),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                   ) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                      IconButton(onClick = { favoriteIds = store.toggleFavorite(asset.id) }, modifier = Modifier.size(24.dp)) {
-                        Icon(
-                          imageVector = if (isFav) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                          contentDescription = null,
-                          tint = if (isFav) palette.goldAccent else palette.textSecondary,
-                          modifier = Modifier.size(16.dp),
+                    Surface(
+                      shape = RoundedCornerShape(10.dp),
+                      color = SankalanTokens.Paper.copy(alpha = 0.96f),
+                      border = BorderStroke(1.dp, palette.borderGold.copy(alpha = 0.35f)),
+                      modifier = Modifier.fillMaxWidth().height(64.dp),
+                    ) {
+                      Box(
+                        modifier = Modifier.fillMaxSize().padding(8.dp),
+                        contentAlignment = Alignment.Center,
+                      ) {
+                        StudioAssetGraphic(
+                          assetId = asset.id,
+                          elementType = asset.elementType,
+                          labelText = if (isBangla) asset.defaultTextBn ?: asset.defaultTextEn else asset.defaultTextEn,
                         )
                       }
                     }
-                    Box(modifier = Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
-                      StudioAssetGraphic(
-                        assetId = asset.id,
-                        elementType = asset.elementType,
-                        labelText = if (isBangla) asset.defaultTextBn ?: asset.defaultTextEn else asset.defaultTextEn,
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      Text(
+                        text = if (isBangla) asset.nameBn else asset.nameEn,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.textPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                       )
+                      IconButton(onClick = { favoriteIds = store.toggleFavorite(asset.id) }) {
+                        Icon(
+                          imageVector = if (isFav) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                          contentDescription = strings.studioCatFavorites,
+                          tint = if (isFav) palette.goldAccent else palette.textSecondary,
+                          modifier = Modifier.size(18.dp),
+                        )
+                      }
                     }
-                    Text(
-                      text = if (isBangla) asset.nameBn else asset.nameEn,
-                      style = MaterialTheme.typography.labelSmall,
-                      color = palette.textPrimary,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis,
-                    )
                   }
                 }
               }
@@ -525,49 +577,69 @@ fun StudioScreen(
               Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(SankalanSpacing.sm)) {
                 row.forEach { upload ->
                   Surface(
-                    shape = MaterialTheme.shapes.small,
+                    shape = MaterialTheme.shapes.medium,
                     color = palette.cardSurface,
                     border = BorderStroke(1.dp, palette.borderSubtle),
                     modifier =
                       Modifier
                         .weight(1f)
-                        .clip(MaterialTheme.shapes.small)
+                        .clip(MaterialTheme.shapes.medium)
                         .clickable(role = Role.Button) { pendingApplyAction = StudioApplyAction.InsertUpload(upload) },
                   ) {
                     Column(
                       modifier = Modifier.padding(SankalanSpacing.sm),
                       horizontalAlignment = Alignment.CenterHorizontally,
-                      verticalArrangement = Arrangement.spacedBy(4.dp),
+                      verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                       Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.End,
                       ) {
                         IconButton(
-                          onClick = {
-                            val src = store.loadSourceBitmapForUpload(upload)
-                            if (src != null) launchStickerEditor(src, upload)
-                          },
-                          modifier = Modifier.size(28.dp).testTag("studio_edit_upload_${upload.id}"),
-                        ) {
-                          Icon(
-                            Icons.Outlined.Edit,
-                            contentDescription = strings.stickerEditExistingBtn,
-                            tint = palette.goldAccent,
-                            modifier = Modifier.size(16.dp),
-                          )
-                        }
-                        IconButton(
                           onClick = { userUploads = store.deleteUpload(upload.id) },
-                          modifier = Modifier.size(28.dp),
+                          modifier = Modifier.minimumInteractiveComponentSize().testTag("studio_delete_upload_${upload.id}"),
                         ) {
-                          Icon(Icons.Outlined.DeleteOutline, contentDescription = strings.delete, modifier = Modifier.size(16.dp))
+                          Icon(Icons.Outlined.DeleteOutline, contentDescription = strings.delete, modifier = Modifier.size(18.dp))
                         }
                       }
-                      Box(modifier = Modifier.size(64.dp)) {
-                        StudioAssetGraphic(assetId = upload.id, elementType = "sticker", blobRef = upload.filePath)
+                      Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = SankalanTokens.Paper.copy(alpha = 0.96f),
+                        border = BorderStroke(1.dp, palette.borderGold.copy(alpha = 0.35f)),
+                        modifier = Modifier.size(68.dp),
+                      ) {
+                        Box(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                          StudioAssetGraphic(assetId = upload.id, elementType = "sticker", blobRef = upload.filePath)
+                        }
                       }
                       Text(upload.title, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                      OutlinedButton(
+                        onClick = {
+                          val src = store.loadSourceBitmapForUpload(upload)
+                          if (src != null) launchStickerEditor(src, upload)
+                        },
+                        border = BorderStroke(1.dp, palette.borderGold),
+                        shape = RoundedCornerShape(999.dp),
+                        modifier =
+                          Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("studio_edit_upload_${upload.id}"),
+                      ) {
+                        Icon(
+                          Icons.Outlined.Edit,
+                          contentDescription = null,
+                          tint = palette.goldAccent,
+                          modifier = Modifier.size(15.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                          text = strings.stickerEditExistingBtn,
+                          style = MaterialTheme.typography.labelSmall,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                      }
                     }
                   }
                 }

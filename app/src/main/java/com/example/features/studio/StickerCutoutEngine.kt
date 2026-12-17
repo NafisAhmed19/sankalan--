@@ -28,6 +28,26 @@ enum class StickerBrushAction {
   ERASE_BACKGROUND,
 }
 
+enum class StickerTemplateId(val id: String) {
+  DIE_CUT_CLEAN("die_cut_clean"),
+  CAMERA_VIEWFINDER("camera_viewfinder"),
+  POLAROID_TAPE("polaroid_tape"),
+  VINTAGE_STAMP("vintage_stamp"),
+  FILM_STRIP_FRAME("film_strip_frame"),
+  TORN_SCRAPBOOK("torn_scrapbook"),
+  ARCH_WINDOW("arch_window"),
+  CIRCLE_SEAL("circle_seal"),
+  BOTANICAL_OVAL("botanical_oval"),
+  TICKET_STUB("ticket_stub"),
+  SOFT_CLOUD_BADGE("soft_cloud_badge"),
+  HEART_KEEPSAKE("heart_keepsake");
+
+  companion object {
+    fun fromId(id: String?): StickerTemplateId =
+      entries.firstOrNull { it.id == id } ?: DIE_CUT_CLEAN
+  }
+}
+
 data class StickerBrushStroke(
   val action: StickerBrushAction,
   val points: List<Pair<Float, Float>>,
@@ -57,8 +77,17 @@ data class StickerBorderOptions(
   val shadowEnabled: Boolean = true,
 )
 
+data class DetectedObjectResult(
+  val alpha: IntArray,
+  val objectBounds: StickerCropRect,
+  val coverageRatio: Float,
+  val width: Int,
+  val height: Int,
+)
+
 /**
- * Pure on-device smart object cutout and Euclidean distance-field die-cut sticker border engine.
+ * Pure on-device smart object cutout, geodesic Minimum-Barrier saliency detection,
+ * Euclidean distance-field die-cut border, and selection-overlay engine.
  * Works completely offline with no external Play Services download failures.
  */
 object StickerCutoutEngine {
@@ -179,12 +208,14 @@ object StickerCutoutEngine {
 
   fun renderStickerBitmap(
     cropped: Bitmap,
-    mode: StickerCutoutMode,
-    lassoPolygon: List<Pair<Float, Float>>,
-    brushStrokes: List<StickerBrushStroke>,
-    sensitivity: Float,
-    border: StickerBorderOptions,
-    trimOutput: Boolean,
+    mode: StickerCutoutMode = StickerCutoutMode.AUTO_SUBJECT,
+    lassoPolygon: List<Pair<Float, Float>> = emptyList(),
+    brushStrokes: List<StickerBrushStroke> = emptyList(),
+    sensitivity: Float = 0.55f,
+    border: StickerBorderOptions = StickerBorderOptions(),
+    trimOutput: Boolean = true,
+    tapSeeds: List<Pair<Float, Float>> = emptyList(),
+    template: StickerTemplateId = StickerTemplateId.DIE_CUT_CLEAN,
   ): Bitmap {
     if (cropped.isRecycled || cropped.width <= 0 || cropped.height <= 0) {
       return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
@@ -194,8 +225,8 @@ object StickerCutoutEngine {
     val pixels = IntArray(w * h)
     cropped.getPixels(pixels, 0, w, 0, 0, w, h)
 
-    val alpha =
-      computeSmartCutoutAlpha(
+    val detection =
+      analyzeAndDetectObject(
         pixels = pixels,
         width = w,
         height = h,
@@ -203,12 +234,26 @@ object StickerCutoutEngine {
         lassoPolygon = lassoPolygon,
         brushStrokes = brushStrokes,
         sensitivity = sensitivity,
+        tapSeeds = tapSeeds,
       )
+
+    if (template != StickerTemplateId.DIE_CUT_CLEAN) {
+      return StickerTemplateRenderer.renderFramedSticker(
+        sourcePixels = pixels,
+        alpha = detection.alpha,
+        objectBounds = detection.objectBounds,
+        width = w,
+        height = h,
+        mode = mode,
+        template = template,
+        border = border,
+      )
+    }
 
     val (outPixels, outW, outH) =
       applyDieCutStickerBorder(
         pixels = pixels,
-        alpha = alpha,
+        alpha = detection.alpha,
         width = w,
         height = h,
         border = border,
@@ -219,8 +264,148 @@ object StickerCutoutEngine {
   }
 
   /**
-   * Core GrabCut-inspired + edge-snapping foreground alpha computation on raw ARGB pixel array.
-   * Separated from Android Bitmap APIs for deterministic unit testing and fast execution.
+   * Renders an unmistakable high-clarity selection highlight on the source photo:
+   * the detected object stays vivid 100%, unselected background is dimmed smoothly,
+   * and a luminous gold contour line outlines the exact detected silhouette.
+   */
+  fun renderSelectionOverlayBitmap(
+    cropped: Bitmap,
+    alpha: IntArray,
+  ): Bitmap {
+    if (cropped.isRecycled || cropped.width <= 0 || cropped.height <= 0) {
+      return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+    }
+    val w = cropped.width
+    val h = cropped.height
+    val n = w * h
+    if (alpha.size != n) return cropped.copy(Bitmap.Config.ARGB_8888, false)
+
+    val srcPixels = IntArray(n)
+    cropped.getPixels(srcPixels, 0, w, 0, 0, w, h)
+    val out = IntArray(n)
+
+    for (y in 0 until h) {
+      val row = y * w
+      for (x in 0 until w) {
+        val i = row + x
+        val px = srcPixels[i]
+        val sa = (px ushr 24) and 0xFF
+        val r = (px ushr 16) and 0xFF
+        val g = (px ushr 8) and 0xFF
+        val b = px and 0xFF
+        val a = alpha[i]
+
+        if (a >= 128) {
+          // Check 8-neighborhood (2px ring) for outer luminous selection outline
+          var nearOutside = false
+          for (dy in -1..1) {
+            val ny = y + dy
+            if (ny !in 0 until h) {
+              nearOutside = true
+              break
+            }
+            for (dx in -1..1) {
+              val nx = x + dx
+              if (nx !in 0 until w || alpha[ny * w + nx] < 128) {
+                nearOutside = true
+                break
+              }
+            }
+            if (nearOutside) break
+          }
+          if (nearOutside) {
+            // Crisp antique gold + bright ivory selection contour
+            out[i] = (0xFF shl 24) or (246 shl 16) or (205 shl 8) or 106
+          } else {
+            out[i] = (sa shl 24) or (r shl 16) or (g shl 8) or b
+          }
+        } else {
+          // Dimmed unselected backdrop so exact selection bounds stand out immediately
+          val dr = (r * 0.42f + 16f).toInt().coerceIn(0, 255)
+          val dg = (g * 0.40f + 12f).toInt().coerceIn(0, 255)
+          val db = (b * 0.38f + 10f).toInt().coerceIn(0, 255)
+          val da = if (sa < 32) sa else 255
+          out[i] = (da shl 24) or (dr shl 16) or (dg shl 8) or db
+        }
+      }
+    }
+    return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
+  }
+
+  /**
+   * Computes high-accuracy foreground segmentation alpha and tight object bounding rectangle.
+   */
+  fun analyzeAndDetectObject(
+    pixels: IntArray,
+    width: Int,
+    height: Int,
+    mode: StickerCutoutMode,
+    lassoPolygon: List<Pair<Float, Float>> = emptyList(),
+    brushStrokes: List<StickerBrushStroke> = emptyList(),
+    sensitivity: Float = 0.55f,
+    tapSeeds: List<Pair<Float, Float>> = emptyList(),
+  ): DetectedObjectResult {
+    val alpha =
+      computeSmartCutoutAlpha(
+        pixels = pixels,
+        width = width,
+        height = height,
+        mode = mode,
+        lassoPolygon = lassoPolygon,
+        brushStrokes = brushStrokes,
+        sensitivity = sensitivity,
+        tapSeeds = tapSeeds,
+      )
+    val bounds = computeAlphaBoundsRect(alpha, width, height)
+    val fgCount = alpha.count { it >= 128 }
+    val coverage = if (alpha.isEmpty()) 0f else fgCount.toFloat() / alpha.size.toFloat()
+    return DetectedObjectResult(
+      alpha = alpha,
+      objectBounds = bounds,
+      coverageRatio = coverage,
+      width = width,
+      height = height,
+    )
+  }
+
+  fun computeAlphaBoundsRect(alpha: IntArray, width: Int, height: Int): StickerCropRect {
+    if (width <= 0 || height <= 0 || alpha.size != width * height) {
+      return StickerCropRect(0f, 0f, 1f, 1f)
+    }
+    var minX = width
+    var minY = height
+    var maxX = -1
+    var maxY = -1
+    for (y in 0 until height) {
+      val row = y * width
+      for (x in 0 until width) {
+        if (alpha[row + x] >= 128) {
+          if (x < minX) minX = x
+          if (x > maxX) maxX = x
+          if (y < minY) minY = y
+          if (y > maxY) maxY = y
+        }
+      }
+    }
+    if (maxX < minX || maxY < minY) {
+      return StickerCropRect(0f, 0f, 1f, 1f)
+    }
+    return StickerCropRect(
+      left = (minX.toFloat() / width).coerceIn(0f, 0.92f),
+      top = (minY.toFloat() / height).coerceIn(0f, 0.92f),
+      right = ((maxX + 1).toFloat() / width).coerceIn(0.08f, 1f),
+      bottom = ((maxY + 1).toFloat() / height).coerceIn(0.08f, 1f),
+    ).normalized()
+  }
+
+  /**
+   * High-accuracy multi-stage on-device foreground object detector:
+   * 1) Perceptual color features + multi-scale Sobel gradient edge magnitude
+   * 2) Quantized outer-frame Background Prototype Clustering (top-16 background colors)
+   * 3) 4-sweep Edge-Weighted Geodesic Minimum-Barrier Distance (isolates enclosed cores cleanly)
+   * 4) Adaptive Salient Subject Core Discovery (handles off-center, large, or tall objects)
+   * 5) Color-sensitive pairwise Ising MRF GrabCut refinement (6 iterations)
+   * 6) Connected-component + enclosed-hole pruning + edge-preserving alpha feathering
    */
   fun computeSmartCutoutAlpha(
     pixels: IntArray,
@@ -230,11 +415,11 @@ object StickerCutoutEngine {
     lassoPolygon: List<Pair<Float, Float>> = emptyList(),
     brushStrokes: List<StickerBrushStroke> = emptyList(),
     sensitivity: Float = 0.55f,
+    tapSeeds: List<Pair<Float, Float>> = emptyList(),
   ): IntArray {
     val n = width * height
     if (n == 0) return IntArray(0)
 
-    // Preserve source alpha if transparent asset is being re-edited cleanly
     val srcAlpha = IntArray(n) { i -> (pixels[i] ushr 24) and 0xFF }
 
     if (mode == StickerCutoutMode.ORIGINAL_RECT && brushStrokes.isEmpty()) {
@@ -264,7 +449,7 @@ object StickerCutoutEngine {
       colorBin[i] = (qL shl 6) or (qA shl 3) or qB
     }
 
-    // Sobel edge magnitude normalized to 0..1 for edge-aware boundary snapping
+    // Sobel perceptual gradient edge magnitude normalized to 0..1
     val edgeMag = FloatArray(n)
     var maxEdge = 1f
     for (y in 1 until height - 1) {
@@ -278,11 +463,9 @@ object StickerCutoutEngine {
         val gyL =
           -lArr[idx - width - 1] - 2f * lArr[idx - width] - lArr[idx - width + 1] +
             lArr[idx + width - 1] + 2f * lArr[idx + width] + lArr[idx + width + 1]
-        val gxA =
-          -aArr[idx - 1] + aArr[idx + 1] - bArr[idx - 1] + bArr[idx + 1]
-        val gyA =
-          -aArr[idx - width] + aArr[idx + width] - bArr[idx - width] + bArr[idx + width]
-        val m = hypot(gxL, gyL) + hypot(gxA, gyA) * 1.4f
+        val gxA = -aArr[idx - 1] + aArr[idx + 1] - bArr[idx - 1] + bArr[idx + 1]
+        val gyA = -aArr[idx - width] + aArr[idx + width] - bArr[idx - width] + bArr[idx + width]
+        val m = hypot(gxL, gyL) + hypot(gxA, gyA) * 1.55f
         edgeMag[idx] = m
         if (m > maxEdge) maxEdge = m
       }
@@ -290,7 +473,7 @@ object StickerCutoutEngine {
     val invMaxEdge = 1f / maxEdge
     for (i in 0 until n) edgeMag[i] = (edgeMag[i] * invMaxEdge).coerceIn(0f, 1f)
 
-    // Rasterize user brush constraints (+ Keep / - Erase)
+    // Rasterize user brush constraints (+ Keep / - Erase) and tap-object seeds
     val forcedFg = BooleanArray(n)
     val forcedBg = BooleanArray(n)
     for (stroke in brushStrokes) {
@@ -325,29 +508,31 @@ object StickerCutoutEngine {
       }
     }
 
-    val useLasso = mode == StickerCutoutMode.LASSO_SMART_SNAP && lassoPolygon.size >= 3
-    val insideLasso = BooleanArray(n) { !useLasso }
-    var lassoCx = width * 0.5f
-    var lassoCy = height * 0.5f
-
-    if (useLasso) {
-      rasterizePolygon(lassoPolygon, width, height, insideLasso)
-      var sumX = 0.0
-      var sumY = 0.0
-      var cnt = 0
-      for (y in 0 until height) {
-        val row = y * width
-        for (x in 0 until width) {
-          if (insideLasso[row + x]) {
-            sumX += x
-            sumY += y
-            cnt++
+    val tapSeedMask = BooleanArray(n)
+    if (tapSeeds.isNotEmpty()) {
+      val tapRadius = max(3f, min(width, height) * 0.045f)
+      val tapRSq = tapRadius * tapRadius
+      for ((nx, ny) in tapSeeds) {
+        val cx = nx.coerceIn(0f, 1f) * (width - 1)
+        val cy = ny.coerceIn(0f, 1f) * (height - 1)
+        val x0 = max(0, (cx - tapRadius).toInt())
+        val x1 = min(width - 1, (cx + tapRadius).toInt())
+        val y0 = max(0, (cy - tapRadius).toInt())
+        val y1 = min(height - 1, (cy + tapRadius).toInt())
+        for (yy in y0..y1) {
+          val dy = yy - cy
+          val rowOff = yy * width
+          for (xx in x0..x1) {
+            val dx = xx - cx
+            if (dx * dx + dy * dy <= tapRSq) {
+              val id = rowOff + xx
+              if (!forcedBg[id] && srcAlpha[id] >= 48) {
+                tapSeedMask[id] = true
+                forcedFg[id] = true
+              }
+            }
           }
         }
-      }
-      if (cnt > 0) {
-        lassoCx = (sumX / cnt).toFloat()
-        lassoCy = (sumY / cnt).toFloat()
       }
     }
 
@@ -355,153 +540,273 @@ object StickerCutoutEngine {
     if (mode == StickerCutoutMode.ORIGINAL_RECT) {
       val rawMask = BooleanArray(n) { i -> srcAlpha[i] >= 96 && !forcedBg[i] }
       for (i in 0 until n) if (forcedFg[i]) rawMask[i] = true
-      return featherMaskToAlpha(rawMask, srcAlpha, width, height)
+      return featherMaskToAlpha(rawMask, edgeMag, srcAlpha, width, height)
     }
 
-    // Distance from boundary of region (polygon rim or crop border) for spatial prior
-    val fgLabel = BooleanArray(n)
-    val bgSeedMask = BooleanArray(n)
-    val fgSeedMask = BooleanArray(n)
-    var innerCenterCount = 0
+    val useLasso = mode == StickerCutoutMode.LASSO_SMART_SNAP && lassoPolygon.size >= 3
+    val insideLasso = BooleanArray(n) { !useLasso }
+    if (useLasso) {
+      rasterizePolygon(lassoPolygon, width, height, insideLasso)
+    }
+
+    // Stage 1: Border / Outer-Frame Background Color Prototype Clustering
+    val borderRing = BooleanArray(n)
+    val bgBinCounts = IntArray(HIST_SIZE)
+    val bgBinSumL = FloatArray(HIST_SIZE)
+    val bgBinSumA = FloatArray(HIST_SIZE)
+    val bgBinSumB = FloatArray(HIST_SIZE)
 
     if (useLasso) {
-      val distOutsideOrRim = computeEuclideanDistanceField(BooleanArray(n) { !insideLasso[it] }, width, height)
+      val distOut = computeEuclideanDistanceField(BooleanArray(n) { !insideLasso[it] }, width, height)
       var maxInDist = 1f
       for (i in 0 until n) {
-        if (insideLasso[i] && distOutsideOrRim[i] > maxInDist) maxInDist = distOutsideOrRim[i]
+        if (insideLasso[i] && distOut[i] > maxInDist) maxInDist = distOut[i]
       }
-      val rimWidth = max(3f, maxInDist * 0.18f)
-
-      // First pass: learn confirmed outer background palette from everything outside loop + rim
-      val bgInitHist = FloatArray(HIST_SIZE) { 0.05f }
-      var bgInitTotal = HIST_SIZE * 0.05f
+      val rimWidth = max(3f, maxInDist * 0.14f)
       for (i in 0 until n) {
-        if (srcAlpha[i] < 64) continue
-        if (!insideLasso[i] || distOutsideOrRim[i] <= rimWidth) {
-          bgSeedMask[i] = true
-          bgInitHist[colorBin[i]] += 1f
-          bgInitTotal += 1f
-        }
-      }
-      val smoothBgInit = FloatArray(HIST_SIZE)
-      smoothHistogram3D(bgInitHist, smoothBgInit, bgInitTotal)
-
-      // Seed foreground strictly on interior pixels whose color stands out from the outer background
-      for (i in 0 until n) {
-        if (srcAlpha[i] < 64 || !insideLasso[i] || bgSeedMask[i]) {
-          fgLabel[i] = false
-        } else {
-          val bgProb = smoothBgInit[colorBin[i]]
-          val d = distOutsideOrRim[i]
-          val standsOut = bgProb < 0.0045f
-          if (standsOut) {
-            fgSeedMask[i] = true
-            fgLabel[i] = true
-            innerCenterCount++
-          } else if (d > maxInDist * 0.65f) {
-            fgLabel[i] = false
-          }
-        }
-      }
-      // Fallback if object shares identical hue with outer backdrop: seed deepest 30% core
-      if (innerCenterCount < 8) {
-        for (i in 0 until n) {
-          if (insideLasso[i] && srcAlpha[i] >= 64 && distOutsideOrRim[i] > maxInDist * 0.65f) {
-            fgSeedMask[i] = true
-            fgLabel[i] = true
-          }
+        if (!forcedFg[i] && srcAlpha[i] >= 48 && (!insideLasso[i] || distOut[i] <= rimWidth)) {
+          borderRing[i] = true
+          val bin = colorBin[i]
+          bgBinCounts[bin]++
+          bgBinSumL[bin] += lArr[i]
+          bgBinSumA[bin] += aArr[i]
+          bgBinSumB[bin] += bArr[i]
         }
       }
     } else {
-      // AUTO_SUBJECT: learn outer frame ring background palette first, then seed contrasting central pixels
-      val padX = max(3, (width * 0.10f).toInt())
-      val padY = max(3, (height * 0.10f).toInt())
-      val coreX0 = (width * 0.22f).toInt()
-      val coreX1 = (width * 0.78f).toInt()
-      val coreY0 = (height * 0.18f).toInt()
-      val coreY1 = (height * 0.82f).toInt()
-
-      val bgInitHist = FloatArray(HIST_SIZE) { 0.05f }
-      var bgInitTotal = HIST_SIZE * 0.05f
+      val padX = max(2, (width * 0.06f).toInt())
+      val padY = max(2, (height * 0.06f).toInt())
       for (y in 0 until height) {
         val row = y * width
         for (x in 0 until width) {
           val i = row + x
-          val isBorder = x < padX || x >= width - padX || y < padY || y >= height - padY
-          if (srcAlpha[i] >= 64 && isBorder) {
-            bgSeedMask[i] = true
-            bgInitHist[colorBin[i]] += 1f
-            bgInitTotal += 1f
-          }
-        }
-      }
-      val smoothBgInit = FloatArray(HIST_SIZE)
-      smoothHistogram3D(bgInitHist, smoothBgInit, bgInitTotal)
-
-      for (y in 0 until height) {
-        val row = y * width
-        for (x in 0 until width) {
-          val i = row + x
-          val transparentBg = srcAlpha[i] < 64
-          if (transparentBg || bgSeedMask[i]) {
-            fgLabel[i] = false
-          } else if (x in coreX0..coreX1 && y in coreY0..coreY1) {
-            val standsOut = smoothBgInit[colorBin[i]] < 0.0055f
-            if (standsOut) {
-              fgSeedMask[i] = true
-              fgLabel[i] = true
-              innerCenterCount++
-            }
-          }
-        }
-      }
-      if (innerCenterCount < 8) {
-        for (y in coreY0..coreY1) {
-          val row = y * width
-          for (x in coreX0..coreX1) {
-            val i = row + x
-            if (srcAlpha[i] >= 64 && !bgSeedMask[i]) {
-              fgSeedMask[i] = true
-              fgLabel[i] = true
-            }
+          val onBorder = x < padX || x >= width - padX || y < padY || y >= height - padY
+          if (onBorder && !forcedFg[i] && srcAlpha[i] >= 48) {
+            borderRing[i] = true
+            val bin = colorBin[i]
+            bgBinCounts[bin]++
+            bgBinSumL[bin] += lArr[i]
+            bgBinSumA[bin] += aArr[i]
+            bgBinSumB[bin] += bArr[i]
           }
         }
       }
     }
 
-    // Apply explicit user brush constraints to seeds
+    // Pick top-16 background color clusters from the border frame
+    val topBins =
+      (0 until HIST_SIZE)
+        .filter { bgBinCounts[it] > 0 }
+        .sortedByDescending { bgBinCounts[it] }
+        .take(16)
+    val protoCount = topBins.size
+    val protoL = FloatArray(protoCount)
+    val protoA = FloatArray(protoCount)
+    val protoB = FloatArray(protoCount)
+    for (p in 0 until protoCount) {
+      val bIdx = topBins[p]
+      val cnt = bgBinCounts[bIdx].toFloat()
+      protoL[p] = bgBinSumL[bIdx] / cnt
+      protoA[p] = bgBinSumA[bIdx] / cnt
+      protoB[p] = bgBinSumB[bIdx] / cnt
+    }
+
+    // Perceptual color distance of every pixel to nearest background prototype (0..1)
+    val bgDistNorm = FloatArray(n)
+    if (protoCount > 0) {
+      for (i in 0 until n) {
+        if (srcAlpha[i] < 48) continue
+        val l = lArr[i]
+        val a = aArr[i]
+        val b = bArr[i]
+        var minD2 = 1e9f
+        for (p in 0 until protoCount) {
+          val dl = (l - protoL[p]) * 0.72f
+          val da = (a - protoA[p]) * 1.28f
+          val db = (b - protoB[p]) * 1.28f
+          val d2 = dl * dl + da * da + db * db
+          if (d2 < minD2) minD2 = d2
+        }
+        bgDistNorm[i] = (sqrt(minD2) / 110f).coerceIn(0f, 1.5f)
+      }
+    }
+
+    // Stage 2: Edge-Weighted 4-Sweep Geodesic Minimum-Barrier Distance from Background Frame
+    val geoCost =
+      computeBorderGeodesicMap(
+        lArr = lArr,
+        aArr = aArr,
+        bArr = bArr,
+        edgeMag = edgeMag,
+        bgSeedBoundary = if (useLasso) BooleanArray(n) { !insideLasso[it] } else BooleanArray(n) { idx ->
+          val x = idx % width
+          val y = idx / width
+          x == 0 || y == 0 || x == width - 1 || y == height - 1
+        },
+        forcedFg = forcedFg,
+        width = width,
+        height = height,
+      )
+
+    // Normalize geodesic barrier cleanly via robust percentile
+    var maxGeo = 0.05f
+    for (i in 0 until n) {
+      if (geoCost[i] > maxGeo && geoCost[i] < 1e5f) maxGeo = geoCost[i]
+    }
+    val geoScale = 1f / max(0.08f, maxGeo * 0.72f)
+    val geoNorm = FloatArray(n) { i -> (geoCost[i] * geoScale).coerceIn(0f, 1.5f) }
+
+    // Stage 3: Adaptive Salient Subject Core Discovery (supports off-center, large & tall subjects)
+    val fgLabel = BooleanArray(n)
+    val fgSeedMask = BooleanArray(n)
+    val saliency = FloatArray(n)
+
+    var subjCx = width * 0.5f
+    var subjCy = height * 0.5f
+    var subjRx = width * 0.28f
+    var subjRy = height * 0.28f
+
+    if (tapSeeds.isNotEmpty()) {
+      // Lock onto tap centroid & learned color similarity
+      var sx = 0.0
+      var sy = 0.0
+      var sc = 0
+      var tapSumL = 0f
+      var tapSumA = 0f
+      var tapSumB = 0f
+      for (i in 0 until n) {
+        if (tapSeedMask[i]) {
+          sx += (i % width)
+          sy += (i / width)
+          tapSumL += lArr[i]
+          tapSumA += aArr[i]
+          tapSumB += bArr[i]
+          sc++
+        }
+      }
+      if (sc > 0) {
+        subjCx = (sx / sc).toFloat()
+        subjCy = (sy / sc).toFloat()
+        val mL = tapSumL / sc
+        val mA = tapSumA / sc
+        val mB = tapSumB / sc
+        for (i in 0 until n) {
+          val dl = (lArr[i] - mL) * 0.7f
+          val da = (aArr[i] - mA) * 1.25f
+          val db = (bArr[i] - mB) * 1.25f
+          val tapSim = exp(-(dl * dl + da * da + db * db) / 2400f)
+          saliency[i] = (0.45f * geoNorm[i] + 0.35f * bgDistNorm[i] + 0.45f * tapSim).coerceIn(0f, 1.5f)
+        }
+      }
+    } else {
+      for (y in 0 until height) {
+        val row = y * width
+        val dyC = (y - height * 0.5f) / max(1f, height * 0.5f)
+        for (x in 0 until width) {
+          val i = row + x
+          if (srcAlpha[i] < 48 || (useLasso && !insideLasso[i])) {
+            saliency[i] = 0f
+          } else {
+            val dxC = (x - width * 0.5f) / max(1f, width * 0.5f)
+            val centerTieBreak = (1f - 0.22f * hypot(dxC, dyC)).coerceIn(0.65f, 1f)
+            saliency[i] =
+              ((0.52f * geoNorm[i] + 0.40f * bgDistNorm[i] + 0.14f * edgeMag[i]) * centerTieBreak)
+                .coerceIn(0f, 1.5f)
+          }
+        }
+      }
+    }
+
+    // Discover adaptive foreground center & bounding radius from top-salient pixels
+    var wSumX = 0.0
+    var wSumY = 0.0
+    var wSum = 0.0
+    val salThresh = if (useLasso) 0.24f else 0.32f
+    for (y in 0 until height) {
+      val row = y * width
+      for (x in 0 until width) {
+        val i = row + x
+        val s = saliency[i]
+        if (s > salThresh && srcAlpha[i] >= 48 && insideLasso[i] && !forcedBg[i]) {
+          val wt = (s - salThresh).toDouble()
+          wSumX += x * wt
+          wSumY += y * wt
+          wSum += wt
+          fgSeedMask[i] = true
+          fgLabel[i] = true
+        }
+      }
+    }
+
+    if (wSum > 1.0) {
+      subjCx = (wSumX / wSum).toFloat()
+      subjCy = (wSumY / wSum).toFloat()
+      var varX = 0.0
+      var varY = 0.0
+      for (y in 0 until height) {
+        val row = y * width
+        for (x in 0 until width) {
+          val i = row + x
+          if (fgSeedMask[i]) {
+            val wt = (saliency[i] - salThresh).toDouble()
+            val dx = x - subjCx
+            val dy = y - subjCy
+            varX += dx * dx * wt
+            varY += dy * dy * wt
+          }
+        }
+      }
+      subjRx = max(width * 0.18f, sqrt(varX / wSum).toFloat() * 1.95f)
+      subjRy = max(height * 0.18f, sqrt(varY / wSum).toFloat() * 1.95f)
+    } else {
+      // Fallback core seed if scene contrast is minimal
+      val x0 = (width * 0.28f).toInt()
+      val x1 = (width * 0.72f).toInt()
+      val y0 = (height * 0.28f).toInt()
+      val y1 = (height * 0.72f).toInt()
+      for (y in y0..y1) {
+        val row = y * width
+        for (x in x0..x1) {
+          val i = row + x
+          if (srcAlpha[i] >= 48 && insideLasso[i]) {
+            fgSeedMask[i] = true
+            fgLabel[i] = true
+          }
+        }
+      }
+    }
+
+    // Apply explicit user brush constraints
     for (i in 0 until n) {
       if (forcedFg[i]) {
         fgSeedMask[i] = true
-        bgSeedMask[i] = false
         fgLabel[i] = true
       } else if (forcedBg[i]) {
-        bgSeedMask[i] = true
         fgSeedMask[i] = false
         fgLabel[i] = false
       }
     }
 
-    // GrabCut-style iterative color histogram + edge-aware MRF energy minimization
+    // Stage 4: GrabCut-Style Multi-Feature Energy Minimization (6 iterations)
     val fgHist = FloatArray(HIST_SIZE)
     val bgHist = FloatArray(HIST_SIZE)
     val smoothFg = FloatArray(HIST_SIZE)
     val smoothBg = FloatArray(HIST_SIZE)
     val nextLabel = BooleanArray(n)
 
-    // Sensitivity 0..1 shifts foreground acceptance threshold cleanly
-    val sensitivityBias = (sensitivity.coerceIn(0f, 1f) - 0.5f) * 2.0f
+    // Sensitivity 0..1 shifts acceptance cleanly without clipping objects
+    val sensitivityBias = (sensitivity.coerceIn(0f, 1f) - 0.5f) * 2.1f
 
-    repeat(5) { iter ->
-      fgHist.fill(0.05f)
-      bgHist.fill(0.05f)
-      var fgTotal = HIST_SIZE * 0.05f
-      var bgTotal = HIST_SIZE * 0.05f
+    repeat(6) { iter ->
+      fgHist.fill(0.04f)
+      bgHist.fill(0.04f)
+      var fgTotal = HIST_SIZE * 0.04f
+      var bgTotal = HIST_SIZE * 0.04f
 
       for (i in 0 until n) {
         if (srcAlpha[i] < 48) continue
         val bin = colorBin[i]
-        val wBoost = if (forcedFg[i] || forcedBg[i]) 6f else 1f
+        val wBoost = if (forcedFg[i] || forcedBg[i]) 8f else 1f
         if (fgLabel[i]) {
           fgHist[bin] += wBoost
           fgTotal += wBoost
@@ -516,7 +821,7 @@ object StickerCutoutEngine {
 
       for (y in 0 until height) {
         val row = y * width
-        val yNorm = abs(y - lassoCy) / max(1f, height * 0.5f)
+        val yNorm = abs(y - subjCy) / subjRy
         for (x in 0 until width) {
           val i = row + x
           if (forcedFg[i]) {
@@ -535,49 +840,59 @@ object StickerCutoutEngine {
           val bin = colorBin[i]
           val pFg = smoothFg[bin]
           val pBg = smoothBg[bin]
-          val colorLogRatio = ln((pFg + 1e-6f) / (pBg + 1e-6f)).coerceIn(-6f, 6f)
+          val colorLogRatio = ln((pFg + 1e-6f) / (pBg + 1e-6f)).coerceIn(-5.5f, 5.5f)
 
-          val xNorm = abs(x - lassoCx) / max(1f, width * 0.5f)
-          val spatialPrior =
-            if (useLasso) {
-              (0.28f - 0.35f * hypot(xNorm, yNorm).coerceIn(0f, 1.3f))
-            } else {
-              (0.35f - 0.55f * hypot(xNorm, yNorm).coerceIn(0f, 1.4f))
-            }
+          // Combine geodesic barrier + background prototype contrast + soft adaptive shape prior
+          val geoBias = (geoNorm[i] - 0.26f) * 1.65f
+          val bgProtoBias = (bgDistNorm[i] - 0.24f) * 1.45f
 
-          // Normalized edge-stopping Ising smoothness term across 4-connected neighbors
+          val xNorm = abs(x - subjCx) / subjRx
+          val radialDist = hypot(xNorm, yNorm).coerceIn(0f, 2.2f)
+          val adaptivePrior =
+            if (useLasso) (0.20f - 0.25f * radialDist)
+            else (0.24f - 0.34f * radialDist)
+
+          // Color-sensitive pairwise Ising smoothness (snaps tightly to real pixel boundaries!)
           var neighborVote = 0f
           var neighborWeightSum = 0f
+          val l0 = lArr[i]
+          val a0 = aArr[i]
+          val b0 = bArr[i]
           val eSelf = edgeMag[i]
-          if (x > 0) {
-            val wN = exp(-7.5f * max(eSelf, edgeMag[i - 1]))
-            neighborVote += if (fgLabel[i - 1]) wN else -wN
-            neighborWeightSum += wN
-          }
-          if (x < width - 1) {
-            val wN = exp(-7.5f * max(eSelf, edgeMag[i + 1]))
-            neighborVote += if (fgLabel[i + 1]) wN else -wN
-            neighborWeightSum += wN
-          }
-          if (y > 0) {
-            val wN = exp(-7.5f * max(eSelf, edgeMag[i - width]))
-            neighborVote += if (fgLabel[i - width]) wN else -wN
-            neighborWeightSum += wN
-          }
-          if (y < height - 1) {
-            val wN = exp(-7.5f * max(eSelf, edgeMag[i + width]))
-            neighborVote += if (fgLabel[i + width]) wN else -wN
+
+          fun accumNeighbor(nbIdx: Int, distScale: Float) {
+            val dl = (l0 - lArr[nbIdx]) * 0.72f
+            val da = (a0 - aArr[nbIdx]) * 1.28f
+            val db = (b0 - bArr[nbIdx]) * 1.28f
+            val colorDeltaSq = (dl * dl + da * da + db * db) / 2200f
+            val edgeStop = max(eSelf, edgeMag[nbIdx]) * 3.8f
+            val wN = distScale * exp(-3.6f * colorDeltaSq - edgeStop)
+            neighborVote += if (fgLabel[nbIdx]) wN else -wN
             neighborWeightSum += wN
           }
 
+          if (x > 0) accumNeighbor(i - 1, 1f)
+          if (x < width - 1) accumNeighbor(i + 1, 1f)
+          if (y > 0) accumNeighbor(i - width, 1f)
+          if (y < height - 1) accumNeighbor(i + width, 1f)
+          if (x > 0 && y > 0) accumNeighbor(i - width - 1, 0.7f)
+          if (x < width - 1 && y > 0) accumNeighbor(i - width + 1, 0.7f)
+          if (x > 0 && y < height - 1) accumNeighbor(i + width - 1, 0.7f)
+          if (x < width - 1 && y < height - 1) accumNeighbor(i + width + 1, 0.7f)
+
           val smoothnessTerm =
-            if (neighborWeightSum > 1e-4f) (neighborVote / neighborWeightSum) * 1.15f else 0f
+            if (neighborWeightSum > 1e-4f) (neighborVote / neighborWeightSum) * 1.35f else 0f
+
+          val dataEnergy =
+            colorLogRatio * 0.78f +
+              geoBias * 0.72f +
+              bgProtoBias * 0.65f +
+              adaptivePrior +
+              sensitivityBias
+
           val score =
-            if (iter == 0 && fgSeedMask[i]) {
-              colorLogRatio + spatialPrior + sensitivityBias + 0.45f + smoothnessTerm * 0.5f
-            } else {
-              colorLogRatio + spatialPrior + sensitivityBias + smoothnessTerm
-            }
+            if (iter == 0 && fgSeedMask[i]) dataEnergy + smoothnessTerm * 0.5f + 0.45f
+            else dataEnergy + smoothnessTerm
 
           nextLabel[i] = score > 0f
         }
@@ -585,11 +900,73 @@ object StickerCutoutEngine {
       nextLabel.copyInto(fgLabel)
     }
 
-    // Connected component cleanup: preserve main subject(s) & any Keep-brushed parts, drop tiny specks
+    // Stage 5: Connected component & enclosed-hole cleanup (respecting Tap + Keep/Erase)
     cleanupSmallIslandsAndHoles(fgLabel, forcedFg, forcedBg, width, height)
 
-    // Smooth anti-aliased alpha along foreground boundary
-    return featherMaskToAlpha(fgLabel, srcAlpha, width, height)
+    // Stage 6: Edge-preserving smooth alpha feather
+    return featherMaskToAlpha(fgLabel, edgeMag, srcAlpha, width, height)
+  }
+
+  /**
+   * 4-Sweep Edge-Weighted Minimum-Barrier / Geodesic Distance from image border.
+   * Pixels separated from the outer frame by a strong color contrast or gradient edge receive
+   * high barrier values, preventing background leaks into enclosed subject interiors.
+   */
+  private fun computeBorderGeodesicMap(
+    lArr: FloatArray,
+    aArr: FloatArray,
+    bArr: FloatArray,
+    edgeMag: FloatArray,
+    bgSeedBoundary: BooleanArray,
+    forcedFg: BooleanArray,
+    width: Int,
+    height: Int,
+  ): FloatArray {
+    val n = width * height
+    val dist = FloatArray(n) { i ->
+      if (bgSeedBoundary[i] && !forcedFg[i]) 0f else 1e6f
+    }
+
+    fun stepCost(from: Int, to: Int, baseStep: Float): Float {
+      val dl = (lArr[from] - lArr[to]) * 0.72f
+      val da = (aArr[from] - aArr[to]) * 1.28f
+      val db = (bArr[from] - bArr[to]) * 1.28f
+      val colorJump = sqrt(dl * dl + da * da + db * db) / 220f
+      val edgeBarrier = max(edgeMag[from], edgeMag[to]) * 0.58f
+      return baseStep * (0.004f + colorJump + edgeBarrier)
+    }
+
+    repeat(2) {
+      // Top-left to bottom-right sweep
+      for (y in 0 until height) {
+        val row = y * width
+        for (x in 0 until width) {
+          val i = row + x
+          if (forcedFg[i]) continue
+          var best = dist[i]
+          if (x > 0) best = min(best, dist[i - 1] + stepCost(i - 1, i, 1f))
+          if (y > 0) best = min(best, dist[i - width] + stepCost(i - width, i, 1f))
+          if (x > 0 && y > 0) best = min(best, dist[i - width - 1] + stepCost(i - width - 1, i, 1.414f))
+          if (x < width - 1 && y > 0) best = min(best, dist[i - width + 1] + stepCost(i - width + 1, i, 1.414f))
+          dist[i] = best
+        }
+      }
+      // Bottom-right to top-left sweep
+      for (y in height - 1 downTo 0) {
+        val row = y * width
+        for (x in width - 1 downTo 0) {
+          val i = row + x
+          if (forcedFg[i]) continue
+          var best = dist[i]
+          if (x < width - 1) best = min(best, dist[i + 1] + stepCost(i + 1, i, 1f))
+          if (y < height - 1) best = min(best, dist[i + width] + stepCost(i + width, i, 1f))
+          if (x < width - 1 && y < height - 1) best = min(best, dist[i + width + 1] + stepCost(i + width + 1, i, 1.414f))
+          if (x > 0 && y < height - 1) best = min(best, dist[i + width - 1] + stepCost(i + width - 1, i, 1.414f))
+          dist[i] = best
+        }
+      }
+    }
+    return dist
   }
 
   private fun smoothHistogram3D(src: FloatArray, dst: FloatArray, total: Float) {
@@ -797,6 +1174,7 @@ object StickerCutoutEngine {
 
   private fun featherMaskToAlpha(
     fgMask: BooleanArray,
+    edgeMag: FloatArray,
     srcAlpha: IntArray,
     width: Int,
     height: Int,
@@ -816,15 +1194,19 @@ object StickerCutoutEngine {
           for (dx in -1..1) {
             val nx = x + dx
             if (nx !in 0 until width) continue
-            val weight = if (dx == 0 && dy == 0) 2 else 1
+            val weight = if (dx == 0 && dy == 0) 3 else 1
             if (fgMask[nRow + nx]) sum += 255 * weight
             count += weight
           }
         }
         val smooth = sum / max(1, count)
+        val sharpEdge = edgeMag[i] > 0.22f
         val merged =
-          if (fgMask[i]) max(smooth, 180)
-          else if (smooth < 36) 0 else smooth
+          if (fgMask[i]) {
+            if (sharpEdge) max(smooth, 232) else max(smooth, 190)
+          } else {
+            if (sharpEdge && smooth < 120) 0 else if (smooth < 40) 0 else smooth
+          }
         out[i] = ((merged * srcAlpha[i]) / 255).coerceIn(0, 255)
       }
     }
@@ -1072,7 +1454,7 @@ object StickerCutoutEngine {
     return Triple(trimmed, tw, th)
   }
 
-  private fun parseColorHex(hex: String, fallback: Int): Int =
+  internal fun parseColorHex(hex: String, fallback: Int): Int =
     runCatching {
       val clean = hex.trim().removePrefix("#")
       when (clean.length) {

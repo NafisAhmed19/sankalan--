@@ -18,6 +18,7 @@ import com.example.features.studio.ALL_STUDIO_ASSETS
 import com.example.features.studio.ASSET_PACK_1
 import com.example.features.studio.ASSET_PACK_2_FLORALS
 import com.example.features.studio.ASSET_PACK_3_EPHEMERA_SEASONAL
+import com.example.features.studio.ASSET_PACK_4_ARTISAN_COLLECTION
 import com.example.features.studio.StudioCategory
 import com.example.features.studio.findStudioAsset
 import org.junit.Assert.assertEquals
@@ -44,18 +45,24 @@ class InsightsSearchMoodAndLockTest {
   }
 
   @Test
-  fun `asset packs 2 and 3 extend catalog with unique ids and bilingual metadata`() {
+  fun `asset packs 2, 3, and 4 extend catalog with unique ids and bilingual metadata`() {
     assertEquals(8, ASSET_PACK_2_FLORALS.size)
     assertEquals(10, ASSET_PACK_3_EPHEMERA_SEASONAL.size)
+    assertEquals(19, ASSET_PACK_4_ARTISAN_COLLECTION.size)
     assertEquals(
-      ASSET_PACK_1.size + ASSET_PACK_2_FLORALS.size + ASSET_PACK_3_EPHEMERA_SEASONAL.size,
+      ASSET_PACK_1.size +
+        ASSET_PACK_2_FLORALS.size +
+        ASSET_PACK_3_EPHEMERA_SEASONAL.size +
+        ASSET_PACK_4_ARTISAN_COLLECTION.size,
       ALL_STUDIO_ASSETS.size,
     )
     assertEquals(ALL_STUDIO_ASSETS.size, ALL_STUDIO_ASSETS.map { it.id }.toSet().size)
 
     assertTrue(ALL_STUDIO_ASSETS.any { it.category == StudioCategory.BOTANICAL_FLORALS && it.id == "floral_shapla_lotus" })
+    assertTrue(ALL_STUDIO_ASSETS.any { it.category == StudioCategory.BOTANICAL_FLORALS && it.id == "floral_kadam_blossom" })
     assertTrue(ALL_STUDIO_ASSETS.any { it.category == StudioCategory.EPHEMERA && it.id == "ephem_film_strip" })
     assertTrue(ALL_STUDIO_ASSETS.any { it.category == StudioCategory.SEASONAL && it.id == "season_autumn_shiuli" })
+    assertTrue(ALL_STUDIO_ASSETS.any { it.category == StudioCategory.SEASONAL && it.id == "season_ekushey_bornomala" })
 
     ALL_STUDIO_ASSETS.forEach { asset ->
       assertTrue(asset.nameEn.isNotBlank() && asset.nameBn.isNotBlank())
@@ -63,6 +70,7 @@ class InsightsSearchMoodAndLockTest {
     }
 
     assertNotNull(findStudioAsset("season_monsoon_boat"))
+    assertNotNull(findStudioAsset("stamp_heart_wax"))
     assertNull(findStudioAsset("non_existent_asset"))
   }
 

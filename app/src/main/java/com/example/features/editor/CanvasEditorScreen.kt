@@ -81,6 +81,7 @@ import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.OpenWith
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.RotateRight
 import androidx.compose.material.icons.outlined.Stop
@@ -116,6 +117,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -214,13 +217,18 @@ fun CanvasEditorScreen(
     )
   }
 
-  // Drawing / Stylus state
+  // Drawing / Stylus & Rongtuli Paintbrush state
   var activePen by remember { mutableStateOf(PenKind.PEN) }
   var penColorHex by remember {
     mutableStateOf(
       if (findPaperPreset(initialPage.background.presetId).isDarkPaper) "#F6EFE2" else "#302C29"
     )
   }
+  var activeBrushType by remember { mutableStateOf(RongtuliBrushType.WATERCOLOR) }
+  var brushSecondaryColorHex by remember { mutableStateOf<String?>(RONGTULI_MIXED_COLORS.first().secondaryHex) }
+  var brushTertiaryColorHex by remember { mutableStateOf<String?>(RONGTULI_MIXED_COLORS.first().tertiaryHex) }
+  var hasSelectedBrushColor by remember { mutableStateOf(false) }
+  var brushFlowOpacity by remember { mutableFloatStateOf(0.88f) }
   var strokeSizeRatio by remember { mutableFloatStateOf(0.009f) }
   var stylusOnlyPalmRejection by remember { mutableStateOf(false) }
   var activeStroke by remember { mutableStateOf<StrokePayload?>(null) }
@@ -412,14 +420,43 @@ fun CanvasEditorScreen(
       isBangla = isBangla,
       activePen = activePen,
       penColorHex = penColorHex,
+      activeBrushType = activeBrushType,
+      brushSecondaryColorHex = brushSecondaryColorHex,
+      brushTertiaryColorHex = brushTertiaryColorHex,
+      brushFlowOpacity = brushFlowOpacity,
       strokeSizeRatio = strokeSizeRatio,
       stylusOnlyPalmRejection = stylusOnlyPalmRejection,
       favoriteAssetIds = favoriteAssetIds,
       userUploads = userUploads,
       voiceManager = voiceManager,
       playingVoiceElementId = playingVoiceElementId,
-      onPenChange = { activePen = it },
-      onColorChange = { penColorHex = it },
+      onPenChange = { nextPen ->
+        if (nextPen == PenKind.BRUSH && !hasSelectedBrushColor) {
+          val defaultMix = RONGTULI_MIXED_COLORS.first()
+          penColorHex = defaultMix.primaryHex
+          brushSecondaryColorHex = defaultMix.secondaryHex
+          brushTertiaryColorHex = defaultMix.tertiaryHex
+          strokeSizeRatio = strokeSizeRatio.coerceAtLeast(0.015f)
+          hasSelectedBrushColor = true
+        }
+        activePen = nextPen
+      },
+      onBrushTypeChange = { activeBrushType = it },
+      onSelectMixedColor = { mix ->
+        penColorHex = mix.primaryHex
+        brushSecondaryColorHex = mix.secondaryHex
+        brushTertiaryColorHex = mix.tertiaryHex
+        hasSelectedBrushColor = true
+      },
+      onColorChange = { hex ->
+        penColorHex = hex
+        if (activePen == PenKind.BRUSH) {
+          brushSecondaryColorHex = null
+          brushTertiaryColorHex = null
+          hasSelectedBrushColor = true
+        }
+      },
+      onBrushFlowChange = { brushFlowOpacity = it },
       onStrokeSizeChange = { strokeSizeRatio = it },
       onStylusOnlyChange = { stylusOnlyPalmRejection = it },
       onWriteOnPageClick = { focusOrCreatePageBodyInline() },
@@ -776,7 +813,7 @@ fun CanvasEditorScreen(
         ) {
           BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isWideWorkspace = maxWidth >= 720.dp
-            val phoneInspectorMaxHeight = (maxHeight * 0.30f).coerceIn(96.dp, 200.dp)
+            val phoneInspectorMaxHeight = (maxHeight * 0.34f).coerceIn(104.dp, 240.dp)
 
             val canvasStageContent: @Composable () -> Unit = {
               InteractiveCanvasStage(
@@ -788,6 +825,10 @@ fun CanvasEditorScreen(
                 inlinePlaceholder = strings.editorInlineTextHint,
                 activePen = activePen,
                 penColorHex = penColorHex,
+                activeBrushType = activeBrushType,
+                brushSecondaryColorHex = brushSecondaryColorHex,
+                brushTertiaryColorHex = brushTertiaryColorHex,
+                brushFlowOpacity = brushFlowOpacity,
                 strokeSizeRatio = strokeSizeRatio,
                 stylusOnlyPalmRejection = stylusOnlyPalmRejection,
                 activeStroke = activeStroke,
@@ -954,6 +995,14 @@ fun CanvasEditorScreen(
             onToggleExpand = { isOrbExpanded = !isOrbExpanded },
             onSelectPenTool = { pen ->
               commitInlineEditingIfActive()
+              if (pen == PenKind.BRUSH && !hasSelectedBrushColor) {
+                val defaultMix = RONGTULI_MIXED_COLORS.first()
+                penColorHex = defaultMix.primaryHex
+                brushSecondaryColorHex = defaultMix.secondaryHex
+                brushTertiaryColorHex = defaultMix.tertiaryHex
+                strokeSizeRatio = strokeSizeRatio.coerceAtLeast(0.015f)
+                hasSelectedBrushColor = true
+              }
               activePen = pen
               toolMode = EditorToolMode.DRAW
               isOrbExpanded = false
@@ -1483,6 +1532,13 @@ private fun FloatingQuickToolOrb(
               onClick = { onSelectPenTool(PenKind.HIGHLIGHTER) },
             )
             QuickOrbToolRow(
+              icon = Icons.Outlined.Palette,
+              label = strings.editorQuickOrbBrush,
+              selected = toolMode == EditorToolMode.DRAW && activePen == PenKind.BRUSH,
+              onClick = { onSelectPenTool(PenKind.BRUSH) },
+              modifier = Modifier.testTag("editor_orb_brush_btn"),
+            )
+            QuickOrbToolRow(
               icon = Icons.Outlined.CleaningServices,
               label = strings.editorQuickOrbEraser,
               selected = toolMode == EditorToolMode.DRAW && activePen == PenKind.ERASER,
@@ -1622,6 +1678,10 @@ private fun InteractiveCanvasStage(
   inlinePlaceholder: String,
   activePen: PenKind,
   penColorHex: String,
+  activeBrushType: RongtuliBrushType,
+  brushSecondaryColorHex: String?,
+  brushTertiaryColorHex: String?,
+  brushFlowOpacity: Float,
   strokeSizeRatio: Float,
   stylusOnlyPalmRejection: Boolean,
   activeStroke: StrokePayload?,
@@ -1646,6 +1706,10 @@ private fun InteractiveCanvasStage(
   val currentToolMode by rememberUpdatedState(toolMode)
   val currentActivePen by rememberUpdatedState(activePen)
   val currentPenColor by rememberUpdatedState(penColorHex)
+  val currentBrushType by rememberUpdatedState(activeBrushType)
+  val currentBrushSecondary by rememberUpdatedState(brushSecondaryColorHex)
+  val currentBrushTertiary by rememberUpdatedState(brushTertiaryColorHex)
+  val currentBrushFlow by rememberUpdatedState(brushFlowOpacity)
   val currentStrokeSize by rememberUpdatedState(strokeSizeRatio)
   val currentStylusOnly by rememberUpdatedState(stylusOnlyPalmRejection)
   val currentLiveTransform by rememberUpdatedState(liveTransform)
@@ -1685,6 +1749,7 @@ private fun InteractiveCanvasStage(
                         el = it,
                         canvasAspect = aspect,
                         isSelected = it.id == selId,
+                        includeRotateHandle = it.type == "text",
                       ) != null
                     }
                 if (currentToolMode == EditorToolMode.TEXT) {
@@ -1712,7 +1777,14 @@ private fun InteractiveCanvasStage(
                     .filter { !it.hidden && !it.locked && isDiagramTextBox(it) }
                     .sortedByDescending { it.zIndex }
                     .firstOrNull {
-                      CanvasTransformMath.hitTestElement(nx, ny, it, aspect, it.id == selId) != null
+                      CanvasTransformMath.hitTestElement(
+                        nx = nx,
+                        ny = ny,
+                        el = it,
+                        canvasAspect = aspect,
+                        isSelected = it.id == selId,
+                        includeRotateHandle = true,
+                      ) != null
                     }
                 if (hitBox != null) {
                   onStartInlineLatest(hitBox)
@@ -1721,7 +1793,14 @@ private fun InteractiveCanvasStage(
                     elements
                       .filter { !it.hidden && !it.locked && it.type != "stroke" && !isPageBodyElement(it) }
                       .any {
-                        CanvasTransformMath.hitTestElement(nx, ny, it, aspect, it.id == selId) != null
+                        CanvasTransformMath.hitTestElement(
+                          nx = nx,
+                          ny = ny,
+                          el = it,
+                          canvasAspect = aspect,
+                          isSelected = it.id == selId,
+                          includeRotateHandle = it.type == "text",
+                        ) != null
                       }
                   if (!nonTextHit) {
                     onFocusPageBodyLatest()
@@ -1749,7 +1828,14 @@ private fun InteractiveCanvasStage(
                 }
               var initialZone: ElementHitZone? =
                 if (currentSel != null) {
-                  CanvasTransformMath.hitTestElement(startNx, startNy, currentSel, aspect, isSelected = true)
+                  CanvasTransformMath.hitTestElement(
+                    nx = startNx,
+                    ny = startNy,
+                    el = currentSel,
+                    canvasAspect = aspect,
+                    isSelected = true,
+                    includeRotateHandle = currentSel.type == "text",
+                  )
                 } else {
                   null
                 }
@@ -1762,32 +1848,44 @@ private fun InteractiveCanvasStage(
                       .filter { !it.hidden && !it.locked && it.type != "stroke" && !isPageBodyElement(it) }
                       .sortedByDescending { it.zIndex }
                       .firstOrNull { el ->
-                        CanvasTransformMath.hitTestElement(startNx, startNy, el, aspect, isSelected = false) != null
+                        CanvasTransformMath.hitTestElement(
+                          nx = startNx,
+                          ny = startNy,
+                          el = el,
+                          canvasAspect = aspect,
+                          isSelected = false,
+                          includeRotateHandle = el.type == "text",
+                        ) != null
                       }
                   if (found != null) initialZone = ElementHitZone.BODY
                   found
                 }
 
-              val activeTarget = target ?: currentSel ?: return@awaitEachGesture
+              var activeTarget = target ?: currentSel
               val hitZone = initialZone ?: ElementHitZone.BODY
-              val movedIds =
-                if (activeTarget.groupId != null) {
-                  startElements.filter { it.groupId == activeTarget.groupId && !it.locked }.map { it.id }.toSet()
+
+              fun resolveGroupIds(el: CanvasElement): Set<String> =
+                if (el.groupId != null) {
+                  startElements.filter { it.groupId == el.groupId && !it.locked }.map { it.id }.toSet()
                 } else {
-                  setOf(activeTarget.id)
+                  setOf(el.id)
                 }
-              val siblings = startElements.filter { it.id !in movedIds }
+
+              var movedIds = activeTarget?.let(::resolveGroupIds) ?: emptySet()
+              var siblings = startElements.filter { it.id !in movedIds }
 
               var didModify = false
+              var hasMultiTouch = false
+              var isPinchResizing = false
+              var isPinchRotating = false
               var totalDragDist = 0f
-              var dragDx = 0f
-              var dragDy = 0f
+              var accumDxNorm = 0f
+              var accumDyNorm = 0f
+              var accumScaleX = 1f
+              var accumScaleY = 1f
+              var accumRotDelta = 0f
               var resizeAccumPxX = 0f
               var resizeAccumPxY = 0f
-              var pinchZoom = 1f
-              var pinchRot = 0f
-              var pinchPanX = 0f
-              var pinchPanY = 0f
               var latestTransform: LiveElementTransform? = null
 
               while (true) {
@@ -1796,7 +1894,37 @@ private fun InteractiveCanvasStage(
                 if (pressedChanges.isEmpty()) break
 
                 if (pressedChanges.size >= 2) {
-                  // 2-finger multi-touch pinch-resize + rotate + pan on selected element via GPU graphicsLayer
+                  // Resolve element under 2-finger centroid if none was targeted on initial 1-finger down
+                  if (activeTarget == null) {
+                    val centroid = event.calculateCentroid(useCurrent = true)
+                    if (centroid != Offset.Unspecified) {
+                      val cnx = centroid.x / cw
+                      val cny = centroid.y / ch
+                      val centroidHit =
+                        startElements
+                          .filter { !it.hidden && !it.locked && it.type != "stroke" && !isPageBodyElement(it) }
+                          .sortedByDescending { it.zIndex }
+                          .firstOrNull { el ->
+                            CanvasTransformMath.hitTestElement(
+                              nx = cnx,
+                              ny = cny,
+                              el = el,
+                              canvasAspect = aspect,
+                              isSelected = false,
+                              includeRotateHandle = false,
+                              bodyPadding = 0.06f,
+                            ) != null
+                          }
+                      if (centroidHit != null) {
+                        activeTarget = centroidHit
+                        movedIds = resolveGroupIds(centroidHit)
+                        siblings = startElements.filter { it.id !in movedIds }
+                      }
+                    }
+                  }
+
+                  val resolved = activeTarget ?: continue
+                  // 2-finger multi-touch pinch-resize (ratio-locked) + rotate + pan via GPU graphicsLayer
                   val zoom = event.calculateZoom()
                   val rotDelta = event.calculateRotation()
                   val pan = event.calculatePan()
@@ -1804,113 +1932,180 @@ private fun InteractiveCanvasStage(
                   if (distMoved > 0.002f) {
                     event.changes.forEach { it.consume() }
                     if (!didModify) {
-                      onSelectLatest(activeTarget.id)
+                      onSelectLatest(resolved.id)
                     }
                     didModify = true
-                    pinchZoom = (pinchZoom * zoom).coerceIn(0.25f, 3.5f)
-                    pinchRot += rotDelta
-                    pinchPanX += pan.x / cw
-                    pinchPanY += pan.y / ch
-                    val clampedW = (activeTarget.w * pinchZoom).coerceIn(0.08f, 0.98f)
-                    val clampedH = (activeTarget.h * pinchZoom).coerceIn(0.04f, 0.94f)
+                    hasMultiTouch = true
+
+                    val uniformScale =
+                      CanvasTransformMath.computeAspectLockedScale(
+                        baseW = resolved.w,
+                        baseH = resolved.h,
+                        candidateZoom = (accumScaleX * zoom).coerceIn(0.20f, 4.5f),
+                      )
+                    accumScaleX = uniformScale
+                    accumScaleY = uniformScale
+                    accumRotDelta += rotDelta
+                    accumDxNorm += pan.x / cw
+                    accumDyNorm += pan.y / ch
+
+                    if (kotlin.math.abs(zoom - 1f) > 0.004f || kotlin.math.abs(accumScaleX - 1f) > 0.025f) {
+                      isPinchResizing = true
+                    }
+                    if (kotlin.math.abs(rotDelta) > 0.12f || kotlin.math.abs(accumRotDelta) > 1.2f) {
+                      isPinchRotating = true
+                    }
+
                     val lt =
                       LiveElementTransform(
-                        targetIds = setOf(activeTarget.id),
-                        anchorElementId = activeTarget.id,
-                        dxNorm = pinchPanX,
-                        dyNorm = pinchPanY,
-                        scaleX = clampedW / activeTarget.w.coerceAtLeast(0.02f),
-                        scaleY = clampedH / activeTarget.h.coerceAtLeast(0.02f),
-                        rotationDeltaDeg = pinchRot,
-                        showRotationBadge = kotlin.math.abs(rotDelta) > 0.05f || kotlin.math.abs(pinchRot) > 0.5f,
+                        targetIds = movedIds,
+                        anchorElementId = resolved.id,
+                        dxNorm = accumDxNorm,
+                        dyNorm = accumDyNorm,
+                        scaleX = accumScaleX,
+                        scaleY = accumScaleY,
+                        rotationDeltaDeg = accumRotDelta,
+                        showRotationBadge = isPinchRotating,
+                        isResizing = isPinchResizing,
                       )
                     latestTransform = lt
                     onLiveTransformLatest(lt)
                   }
-                } else if (target != null) {
-                  // 1-finger drag / rotate-handle / resize-handle via GPU graphicsLayer (zero page recomposition)
-                  val change = pressedChanges.first()
-                  val delta = change.position - change.previousPosition
-                  totalDragDist += hypot(delta.x, delta.y)
-                  if (totalDragDist > viewConfiguration.touchSlop * 0.4f || didModify) {
-                    change.consume()
-                    if (!didModify) {
-                      onSelectLatest(activeTarget.id)
+                } else {
+                  val resolved = activeTarget ?: continue
+                  if (hasMultiTouch) {
+                    // Seamless 1-finger pan continuation after lifting second finger, preserving pinch zoom & rotation
+                    val change = pressedChanges.first()
+                    val delta = change.position - change.previousPosition
+                    if (hypot(delta.x, delta.y) > 0.5f) {
+                      change.consume()
+                      accumDxNorm += delta.x / cw
+                      accumDyNorm += delta.y / ch
+                      val lt =
+                        LiveElementTransform(
+                          targetIds = movedIds,
+                          anchorElementId = resolved.id,
+                          dxNorm = accumDxNorm,
+                          dyNorm = accumDyNorm,
+                          scaleX = accumScaleX,
+                          scaleY = accumScaleY,
+                          rotationDeltaDeg = accumRotDelta,
+                          showRotationBadge = false,
+                          isResizing = false,
+                        )
+                      latestTransform = lt
+                      onLiveTransformLatest(lt)
                     }
-                    didModify = true
+                  } else if (target != null) {
+                    // 1-finger drag / text rotate-handle / ratio resize-handle via GPU graphicsLayer
+                    val change = pressedChanges.first()
+                    val delta = change.position - change.previousPosition
+                    totalDragDist += hypot(delta.x, delta.y)
+                    if (totalDragDist > viewConfiguration.touchSlop * 0.4f || didModify) {
+                      change.consume()
+                      if (!didModify) {
+                        onSelectLatest(resolved.id)
+                      }
+                      didModify = true
 
-                    when (hitZone) {
-                      ElementHitZone.ROTATE_HANDLE -> {
-                        val centerPxX = (activeTarget.x + activeTarget.w * 0.5f) * cw
-                        val centerPxY = (activeTarget.y + activeTarget.h * 0.5f) * ch
-                        val nextAngle =
-                          CanvasTransformMath.computeRotationDegreesFromTop(
-                            pointerX = change.position.x,
-                            pointerY = change.position.y,
-                            centerX = centerPxX,
-                            centerY = centerPxY,
-                          )
-                        val lt =
-                          LiveElementTransform(
-                            targetIds = setOf(activeTarget.id),
-                            anchorElementId = activeTarget.id,
-                            rotationOverrideDeg = nextAngle,
-                            showRotationBadge = true,
-                          )
-                        latestTransform = lt
-                        onLiveTransformLatest(lt)
-                      }
-                      ElementHitZone.RESIZE_HANDLE -> {
-                        resizeAccumPxX += delta.x
-                        resizeAccumPxY += delta.y
-                        val rad = Math.toRadians(-activeTarget.rotation.toDouble())
-                        val cosR = cos(rad).toFloat()
-                        val sinR = sin(rad).toFloat()
-                        val localDx = (resizeAccumPxX * cosR - resizeAccumPxY * sinR) / cw
-                        val localDy = (resizeAccumPxX * sinR + resizeAccumPxY * cosR) / ch
-                        val newW = (activeTarget.w + localDx).coerceIn(0.08f, 0.98f)
-                        val newH = (activeTarget.h + localDy).coerceIn(0.04f, 0.94f)
-                        val dwPx = (newW - activeTarget.w) * cw * 0.5f
-                        val dhPx = (newH - activeTarget.h) * ch * 0.5f
-                        val posRad = Math.toRadians(activeTarget.rotation.toDouble())
-                        val shiftDx = (dwPx * cos(posRad) - dhPx * sin(posRad)).toFloat() / cw
-                        val shiftDy = (dwPx * sin(posRad) + dhPx * cos(posRad)).toFloat() / ch
-                        val lt =
-                          LiveElementTransform(
-                            targetIds = setOf(activeTarget.id),
-                            anchorElementId = activeTarget.id,
-                            dxNorm = shiftDx,
-                            dyNorm = shiftDy,
-                            scaleX = newW / activeTarget.w.coerceAtLeast(0.02f),
-                            scaleY = newH / activeTarget.h.coerceAtLeast(0.02f),
-                          )
-                        latestTransform = lt
-                        onLiveTransformLatest(lt)
-                      }
-                      ElementHitZone.BODY -> {
-                        dragDx += delta.x / cw
-                        dragDy += delta.y / ch
-                        val snap =
-                          CanvasSnapEngine.snapPosition(
-                            candidateX = activeTarget.x + dragDx,
-                            candidateY = activeTarget.y + dragDy,
-                            elementW = activeTarget.w,
-                            elementH = activeTarget.h,
-                            otherElements = siblings,
-                          )
-                        val appliedDx = snap.snappedX - activeTarget.x
-                        val appliedDy = snap.snappedY - activeTarget.y
-                        val lt =
-                          LiveElementTransform(
-                            targetIds = movedIds,
-                            anchorElementId = activeTarget.id,
-                            dxNorm = appliedDx,
-                            dyNorm = appliedDy,
-                            verticalGuides = snap.verticalGuides,
-                            horizontalGuides = snap.horizontalGuides,
-                          )
-                        latestTransform = lt
-                        onLiveTransformLatest(lt)
+                      when (hitZone) {
+                        ElementHitZone.ROTATE_HANDLE -> {
+                          val centerPxX = (resolved.x + resolved.w * 0.5f) * cw
+                          val centerPxY = (resolved.y + resolved.h * 0.5f) * ch
+                          val nextAngle =
+                            CanvasTransformMath.computeRotationDegreesFromTop(
+                              pointerX = change.position.x,
+                              pointerY = change.position.y,
+                              centerX = centerPxX,
+                              centerY = centerPxY,
+                            )
+                          val lt =
+                            LiveElementTransform(
+                              targetIds = setOf(resolved.id),
+                              anchorElementId = resolved.id,
+                              rotationOverrideDeg = nextAngle,
+                              showRotationBadge = true,
+                            )
+                          latestTransform = lt
+                          onLiveTransformLatest(lt)
+                        }
+                        ElementHitZone.RESIZE_HANDLE -> {
+                          resizeAccumPxX += delta.x
+                          resizeAccumPxY += delta.y
+                          val rad = Math.toRadians(-resolved.rotation.toDouble())
+                          val cosR = cos(rad).toFloat()
+                          val sinR = sin(rad).toFloat()
+                          val localDx = (resizeAccumPxX * cosR - resizeAccumPxY * sinR) / cw
+                          val localDy = (resizeAccumPxX * sinR + resizeAccumPxY * cosR) / ch
+
+                          val isVisualAspectLocked = resolved.type != "text"
+                          val newW: Float
+                          val newH: Float
+                          if (isVisualAspectLocked) {
+                            val ratioDelta =
+                              maxOf(
+                                localDx / resolved.w.coerceAtLeast(0.02f),
+                                localDy / resolved.h.coerceAtLeast(0.02f),
+                              )
+                            val lockedScale =
+                              CanvasTransformMath.computeAspectLockedScale(
+                                baseW = resolved.w,
+                                baseH = resolved.h,
+                                candidateZoom = 1f + ratioDelta,
+                              )
+                            newW = resolved.w * lockedScale
+                            newH = resolved.h * lockedScale
+                          } else {
+                            newW = (resolved.w + localDx).coerceIn(0.08f, 0.98f)
+                            newH = (resolved.h + localDy).coerceIn(0.04f, 0.94f)
+                          }
+
+                          val dwPx = (newW - resolved.w) * cw * 0.5f
+                          val dhPx = (newH - resolved.h) * ch * 0.5f
+                          val posRad = Math.toRadians(resolved.rotation.toDouble())
+                          accumDxNorm = (dwPx * cos(posRad) - dhPx * sin(posRad)).toFloat() / cw
+                          accumDyNorm = (dwPx * sin(posRad) + dhPx * cos(posRad)).toFloat() / ch
+                          accumScaleX = newW / resolved.w.coerceAtLeast(0.02f)
+                          accumScaleY = newH / resolved.h.coerceAtLeast(0.02f)
+
+                          val lt =
+                            LiveElementTransform(
+                              targetIds = setOf(resolved.id),
+                              anchorElementId = resolved.id,
+                              dxNorm = accumDxNorm,
+                              dyNorm = accumDyNorm,
+                              scaleX = accumScaleX,
+                              scaleY = accumScaleY,
+                              isResizing = true,
+                            )
+                          latestTransform = lt
+                          onLiveTransformLatest(lt)
+                        }
+                        ElementHitZone.BODY -> {
+                          accumDxNorm += delta.x / cw
+                          accumDyNorm += delta.y / ch
+                          val snap =
+                            CanvasSnapEngine.snapPosition(
+                              candidateX = resolved.x + accumDxNorm,
+                              candidateY = resolved.y + accumDyNorm,
+                              elementW = resolved.w,
+                              elementH = resolved.h,
+                              otherElements = siblings,
+                            )
+                          val appliedDx = snap.snappedX - resolved.x
+                          val appliedDy = snap.snappedY - resolved.y
+                          val lt =
+                            LiveElementTransform(
+                              targetIds = movedIds,
+                              anchorElementId = resolved.id,
+                              dxNorm = appliedDx,
+                              dyNorm = appliedDy,
+                              verticalGuides = snap.verticalGuides,
+                              horizontalGuides = snap.horizontalGuides,
+                            )
+                          latestTransform = lt
+                          onLiveTransformLatest(lt)
+                        }
                       }
                     }
                   }
@@ -1984,9 +2179,19 @@ private fun InteractiveCanvasStage(
                   StrokePayload(
                     tool = currentActivePen.id,
                     colorHex = currentPenColor,
-                    widthRatio = currentStrokeSize,
-                    opacity = if (currentActivePen == PenKind.HIGHLIGHTER) 0.35f else 1f,
+                    widthRatio =
+                      if (currentActivePen == PenKind.BRUSH) currentStrokeSize.coerceAtLeast(0.011f)
+                      else currentStrokeSize,
+                    opacity =
+                      when (currentActivePen) {
+                        PenKind.HIGHLIGHTER -> 0.35f
+                        PenKind.BRUSH -> currentBrushFlow
+                        else -> 1f
+                      },
                     points = points.toList(),
+                    brushType = if (currentActivePen == PenKind.BRUSH) currentBrushType.id else null,
+                    secondaryColorHex = if (currentActivePen == PenKind.BRUSH) currentBrushSecondary else null,
+                    tertiaryColorHex = if (currentActivePen == PenKind.BRUSH) currentBrushTertiary else null,
                   )
                 onActiveStrokeLatest(currentPayload)
 
@@ -2138,6 +2343,10 @@ private fun EditorInspectorContent(
   isBangla: Boolean,
   activePen: PenKind,
   penColorHex: String,
+  activeBrushType: RongtuliBrushType,
+  brushSecondaryColorHex: String?,
+  brushTertiaryColorHex: String?,
+  brushFlowOpacity: Float,
   strokeSizeRatio: Float,
   stylusOnlyPalmRejection: Boolean,
   favoriteAssetIds: Set<String>,
@@ -2145,7 +2354,10 @@ private fun EditorInspectorContent(
   voiceManager: VoiceNoteManager,
   playingVoiceElementId: String?,
   onPenChange: (PenKind) -> Unit,
+  onBrushTypeChange: (RongtuliBrushType) -> Unit,
+  onSelectMixedColor: (MixedColorPreset) -> Unit,
   onColorChange: (String) -> Unit,
+  onBrushFlowChange: (Float) -> Unit,
   onStrokeSizeChange: (Float) -> Unit,
   onStylusOnlyChange: (Boolean) -> Unit,
   onWriteOnPageClick: () -> Unit,
@@ -2416,54 +2628,209 @@ private fun EditorInspectorContent(
             PenKind.PENCIL to strings.editorPenPencil,
             PenKind.MARKER to strings.editorPenMarker,
             PenKind.HIGHLIGHTER to strings.editorPenHighlighter,
+            PenKind.BRUSH to strings.editorPenBrush,
             PenKind.ERASER to strings.editorEraser,
           ).forEach { (kind, label) ->
             FilterChip(
               selected = activePen == kind,
               onClick = { onPenChange(kind) },
+              leadingIcon =
+                if (kind == PenKind.BRUSH) {
+                  {
+                    Icon(
+                      imageVector = Icons.Outlined.Palette,
+                      contentDescription = null,
+                      modifier = Modifier.size(16.dp),
+                    )
+                  }
+                } else null,
               label = { Text(label) },
               colors =
                 FilterChipDefaults.filterChipColors(
                   selectedContainerColor = palette.goldAccent,
                   selectedLabelColor = SankalanTokens.Walnut900,
+                  selectedLeadingIconColor = SankalanTokens.Walnut900,
                 ),
+              modifier = Modifier.minimumInteractiveComponentSize().testTag("editor_pen_chip_${kind.id}"),
             )
           }
+        }
+
+        if (activePen == PenKind.BRUSH) {
+          // 1. Brush Tips & Texture Presets (রংতুলির ধরন)
+          Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+              text = strings.editorBrushTypeLabel,
+              style = MaterialTheme.typography.labelSmall,
+              color = palette.goldAccent,
+            )
+            Row(
+              modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              val brushChoices =
+                listOf(
+                  RongtuliBrushType.WATERCOLOR to strings.editorBrushWatercolor,
+                  RongtuliBrushType.ROUND_BRISTLE to strings.editorBrushRoundBristle,
+                  RongtuliBrushType.FLAT_GOUACHE to strings.editorBrushFlatGouache,
+                  RongtuliBrushType.DRY_CALLIGRAPHY to strings.editorBrushDryCalligraphy,
+                  RongtuliBrushType.SPLATTER to strings.editorBrushSplatter,
+                )
+              brushChoices.forEach { (bType, bLabel) ->
+                val isSelected = activeBrushType == bType
+                FilterChip(
+                  selected = isSelected,
+                  onClick = { onBrushTypeChange(bType) },
+                  label = { Text(bLabel, maxLines = 1) },
+                  colors =
+                    FilterChipDefaults.filterChipColors(
+                      selectedContainerColor = palette.goldAccent.copy(alpha = 0.92f),
+                      selectedLabelColor = SankalanTokens.Walnut900,
+                    ),
+                  modifier =
+                    Modifier
+                      .minimumInteractiveComponentSize()
+                      .testTag("editor_brush_type_${bType.id}"),
+                )
+              }
+            }
+          }
+
+          // 2. Special Multi-Color Blended Paints (স্পেশাল মিক্সড রঙ)
+          Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+              text = strings.editorMixedColorsLabel,
+              style = MaterialTheme.typography.labelSmall,
+              color = palette.goldAccent,
+            )
+            Row(
+              modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              RONGTULI_MIXED_COLORS.forEach { mix ->
+                val isSelected =
+                  penColorHex == mix.primaryHex &&
+                    brushSecondaryColorHex == mix.secondaryHex &&
+                    brushTertiaryColorHex == mix.tertiaryHex
+                val mixBrush =
+                  Brush.sweepGradient(
+                    colors =
+                      listOf(
+                        parseHexColor(mix.primaryHex),
+                        parseHexColor(mix.secondaryHex),
+                        parseHexColor(mix.tertiaryHex),
+                        parseHexColor(mix.primaryHex),
+                      ),
+                  )
+                Surface(
+                  shape = RoundedCornerShape(14.dp),
+                  color =
+                    if (isSelected) palette.goldAccent.copy(alpha = 0.22f)
+                    else palette.shelfSurface,
+                  border =
+                    BorderStroke(
+                      width = if (isSelected) 1.8.dp else 1.dp,
+                      color = if (isSelected) palette.goldHighlight else palette.borderSubtle,
+                    ),
+                  modifier =
+                    Modifier
+                      .minimumInteractiveComponentSize()
+                      .clip(RoundedCornerShape(14.dp))
+                      .clickable { onSelectMixedColor(mix) }
+                      .testTag("editor_mixed_color_${mix.id}"),
+                ) {
+                  Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                  ) {
+                    Box(
+                      modifier =
+                        Modifier
+                          .size(22.dp)
+                          .clip(CircleShape)
+                          .background(mixBrush)
+                          .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape),
+                    )
+                    Text(
+                      text = if (isBangla) mix.nameBn else mix.nameEn,
+                      style = MaterialTheme.typography.labelSmall,
+                      color = if (isSelected) palette.goldHighlight else palette.textPrimary,
+                      maxLines = 1,
+                    )
+                  }
+                }
+              }
+            }
+          }
+
+          // 3. Pure Single Pigments (একক রঙ)
+          Text(
+            text = strings.editorSolidColorsLabel,
+            style = MaterialTheme.typography.labelSmall,
+            color = palette.textSecondary,
+          )
         }
 
         if (activePen != PenKind.ERASER) {
           Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
             EDITOR_INK_SWATCHES.forEach { hex ->
-              val selected = penColorHex == hex
+              val isSolidMode = activePen != PenKind.BRUSH || brushSecondaryColorHex == null
+              val selected = isSolidMode && penColorHex == hex
               Box(
+                contentAlignment = Alignment.Center,
                 modifier =
                   Modifier
-                    .size(26.dp)
+                    .minimumInteractiveComponentSize()
                     .clip(CircleShape)
-                    .background(parseHexColor(hex))
-                    .border(
-                      width = if (selected) 2.5.dp else 1.dp,
-                      color = if (selected) palette.goldHighlight else palette.borderSubtle,
-                      shape = CircleShape,
-                    )
                     .clickable { onColorChange(hex) }
-              )
+                    .padding(6.dp),
+              ) {
+                Box(
+                  modifier =
+                    Modifier
+                      .size(26.dp)
+                      .clip(CircleShape)
+                      .background(parseHexColor(hex))
+                      .border(
+                        width = if (selected) 2.5.dp else 1.dp,
+                        color = if (selected) palette.goldHighlight else palette.borderSubtle,
+                        shape = CircleShape,
+                      ),
+                )
+              }
             }
           }
 
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(strings.editorStrokeSize, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
             Slider(
-              value = strokeSizeRatio,
+              value =
+                if (activePen == PenKind.BRUSH) strokeSizeRatio.coerceIn(0.006f, 0.044f)
+                else strokeSizeRatio.coerceIn(0.004f, 0.028f),
               onValueChange = onStrokeSizeChange,
-              valueRange = 0.004f..0.028f,
+              valueRange = if (activePen == PenKind.BRUSH) 0.006f..0.044f else 0.004f..0.028f,
               colors = SliderDefaults.colors(thumbColor = palette.goldAccent, activeTrackColor = palette.goldAccent),
               modifier = Modifier.weight(1f),
             )
+          }
+
+          if (activePen == PenKind.BRUSH) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              Text(strings.editorBrushFlowLabel, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
+              Slider(
+                value = brushFlowOpacity,
+                onValueChange = onBrushFlowChange,
+                valueRange = 0.25f..1.0f,
+                colors = SliderDefaults.colors(thumbColor = palette.goldAccent, activeTrackColor = palette.goldAccent),
+                modifier = Modifier.weight(1f).testTag("editor_brush_flow_slider"),
+              )
+            }
           }
         }
 

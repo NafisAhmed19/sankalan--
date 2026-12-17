@@ -171,7 +171,17 @@ interface SankalanStrings {
   val editorPenPencil: String
   val editorPenMarker: String
   val editorPenHighlighter: String
+  val editorPenBrush: String
   val editorEraser: String
+  val editorBrushTypeLabel: String
+  val editorBrushWatercolor: String
+  val editorBrushRoundBristle: String
+  val editorBrushFlatGouache: String
+  val editorBrushDryCalligraphy: String
+  val editorBrushSplatter: String
+  val editorMixedColorsLabel: String
+  val editorSolidColorsLabel: String
+  val editorBrushFlowLabel: String
   val editorStylusOnly: String
   val editorStylusOnlyHint: String
   val editorStrokeSize: String
@@ -409,6 +419,7 @@ interface SankalanStrings {
   val editorQuickOrbPen: String
   val editorQuickOrbPencil: String
   val editorQuickOrbHighlighter: String
+  val editorQuickOrbBrush: String
   val editorQuickOrbEraser: String
   val editorQuickOrbText: String
   val editorQuickOrbSticker: String
@@ -490,9 +501,29 @@ interface SankalanStrings {
   val stickerBrushErase: String
   val stickerUndoStroke: String
   val stickerClearLasso: String
+  val stickerToolTapObject: String
+  val stickerAutoRedetectBtn: String
+  val stickerFitCropToObjectBtn: String
+  val stickerViewSelectionLabel: String
+  val stickerViewCutoutLabel: String
+  val stickerDetectedBoxLabel: String
   val stickerSensitivityLabel: String
   val stickerLassoGuideHint: String
   val stickerAutoGuideHint: String
+  val stickerTapGuideHint: String
+  val stickerTemplateSectionTitle: String
+  val stickerTplDieCut: String
+  val stickerTplCamera: String
+  val stickerTplPolaroid: String
+  val stickerTplStamp: String
+  val stickerTplFilmStrip: String
+  val stickerTplTornPaper: String
+  val stickerTplArchWindow: String
+  val stickerTplGoldSeal: String
+  val stickerTplBotanicalOval: String
+  val stickerTplTicketStub: String
+  val stickerTplSoftCloud: String
+  val stickerTplHeart: String
   val stickerBorderToggleLabel: String
   val stickerBorderThicknessLabel: String
   val stickerBorderColorLabel: String
@@ -661,7 +692,17 @@ object StringsEn : SankalanStrings {
   override val editorPenPencil = "Pencil"
   override val editorPenMarker = "Marker"
   override val editorPenHighlighter = "Highlighter"
+  override val editorPenBrush = "Paintbrush (Rongtuli)"
   override val editorEraser = "Eraser"
+  override val editorBrushTypeLabel = "Brush Tip & Texture"
+  override val editorBrushWatercolor = "Watercolor"
+  override val editorBrushRoundBristle = "Round Bristle"
+  override val editorBrushFlatGouache = "Flat Gouache"
+  override val editorBrushDryCalligraphy = "Dry Brush"
+  override val editorBrushSplatter = "Splatter & Mist"
+  override val editorMixedColorsLabel = "Special Mixed Paints"
+  override val editorSolidColorsLabel = "Pure Pigments"
+  override val editorBrushFlowLabel = "Paint Flow"
   override val editorStylusOnly = "Palm Rejection (Stylus Ink)"
   override val editorStylusOnlyHint = "Ignore finger touches while drawing with a stylus"
   override val editorStrokeSize = "Stroke Size"
@@ -764,7 +805,7 @@ object StringsEn : SankalanStrings {
   override val highContrastDescription = "Boosts text and border contrast across dark and light surfaces."
   override val privacyAndStorageTitle = "Privacy & Local Storage"
   override val privacyAndStorageBody = "All journals, voice clips, and PIN hashes stay strictly offline on your device. No account or hidden telemetry exists."
-  override val appVersionLabel = "Sankalan-t · Version 1.0.5 (NRST.tech)"
+  override val appVersionLabel = "Sankalan-t · Version 1.0.6 (NRST.tech)"
 
   override val studioCatFlorals = "Florals (Pack 2)"
   override val studioCatEphemera = "Ephemera (Pack 3)"
@@ -894,6 +935,7 @@ object StringsEn : SankalanStrings {
   override val editorQuickOrbPen = "Pen / Stylus"
   override val editorQuickOrbPencil = "Pencil"
   override val editorQuickOrbHighlighter = "Highlighter"
+  override val editorQuickOrbBrush = "Paintbrush"
   override val editorQuickOrbEraser = "Eraser"
   override val editorQuickOrbText = "Type Text"
   override val editorQuickOrbSticker = "Add Sticker"
@@ -908,7 +950,7 @@ object StringsEn : SankalanStrings {
   override val editorAlignLeft = "Align Left"
   override val editorAlignCenter = "Align Center"
   override val editorAlignRight = "Align Right"
-  override val editorRotateHandleHint = "Drag top gold knob or pinch with 2 fingers to rotate & scale"
+  override val editorRotateHandleHint = "Use 2 fingers to rotate, zoom (ratio box) & move stickers or photos"
   override val bookshelfEmptySlotCta = "Add a journal to this shelf"
   override val ownerSectionTitle = "Crafted & Maintained By"
   override val ownerCompanyLabel = "Company"
@@ -960,30 +1002,50 @@ object StringsEn : SankalanStrings {
   override val stickerTitleLabel = "Sticker Name"
   override val stickerTitleHint = "e.g., Pressed Rose Sticker"
   override val stickerTabCrop = "1. Crop & Turn"
-  override val stickerTabCutout = "2. Object Cutout"
-  override val stickerTabBorder = "3. Sticker Border"
+  override val stickerTabCutout = "2. Object Select"
+  override val stickerTabBorder = "3. Template & Border"
   override val stickerAspectFree = "Free"
   override val stickerAspectSquare = "1:1 Square"
   override val stickerRotate90 = "Rotate 90°"
   override val stickerResetCrop = "Reset Crop"
-  override val stickerModeAuto = "Auto Smart"
+  override val stickerModeAuto = "Auto Detect"
   override val stickerModeLasso = "Finger Lasso"
-  override val stickerModeOriginal = "Full Crop"
+  override val stickerModeOriginal = "Full Photo"
   override val stickerBrushKeep = "+ Keep"
   override val stickerBrushErase = "− Erase"
   override val stickerUndoStroke = "Undo"
   override val stickerClearLasso = "Clear Outline"
-  override val stickerSensitivityLabel = "Smart Edge Tightness"
-  override val stickerLassoGuideHint = "Draw roughly around the object with your finger — smart edge-snap refines the contour automatically."
-  override val stickerAutoGuideHint = "Automatically isolates the central object. Use + Keep / − Erase strokes to guide tricky corners."
+  override val stickerToolTapObject = "Tap Object"
+  override val stickerAutoRedetectBtn = "Re-Detect Object"
+  override val stickerFitCropToObjectBtn = "Fit Box to Object"
+  override val stickerViewSelectionLabel = "Selection View"
+  override val stickerViewCutoutLabel = "Cutout Preview"
+  override val stickerDetectedBoxLabel = "Selected Object"
+  override val stickerSensitivityLabel = "Detection Tightness"
+  override val stickerLassoGuideHint = "Draw roughly around the object with your finger — smart edge-snap refines the contour cleanly."
+  override val stickerAutoGuideHint = "Highlighted area is selected accurately. Tap Save to extract & crop, or refine with Tap / + Keep / − Erase."
+  override val stickerTapGuideHint = "Tap right on any object in the photo to lock onto and select its full silhouette."
+  override val stickerTemplateSectionTitle = "Sticker Frame & Design Templates"
+  override val stickerTplDieCut = "Die-Cut"
+  override val stickerTplCamera = "Camera Frame"
+  override val stickerTplPolaroid = "Polaroid Tape"
+  override val stickerTplStamp = "Postage Stamp"
+  override val stickerTplFilmStrip = "35mm Film"
+  override val stickerTplTornPaper = "Torn Scrap"
+  override val stickerTplArchWindow = "Arch Frame"
+  override val stickerTplGoldSeal = "Gold Medallion"
+  override val stickerTplBotanicalOval = "Oval Cameo"
+  override val stickerTplTicketStub = "Ticket Stub"
+  override val stickerTplSoftCloud = "Cloud Cut"
+  override val stickerTplHeart = "Heart Frame"
   override val stickerBorderToggleLabel = "Die-Cut Sticker Border"
   override val stickerBorderThicknessLabel = "Border Thickness"
   override val stickerBorderColorLabel = "Border Color"
   override val stickerBorderGoldTrimLabel = "Antique Gold Hairline Trim"
   override val stickerBorderShadowLabel = "Soft Paper Shadow"
-  override val stickerSaveBtn = "Save Sticker"
-  override val stickerSavingBtn = "Refining…"
-  override val stickerEditExistingBtn = "Edit Sticker"
+  override val stickerSaveBtn = "Confirm & Save"
+  override val stickerSavingBtn = "Cropping…"
+  override val stickerEditExistingBtn = "Template & Edit"
 }
 
 object StringsBnBd : SankalanStrings {
@@ -1144,7 +1206,17 @@ object StringsBnBd : SankalanStrings {
   override val editorPenPencil = "পেন্সিল"
   override val editorPenMarker = "মার্কার"
   override val editorPenHighlighter = "হাইলাইটার"
+  override val editorPenBrush = "রংতুলি"
   override val editorEraser = "ইরেজার"
+  override val editorBrushTypeLabel = "রংতুলির ধরন ও টেক্সচার"
+  override val editorBrushWatercolor = "জলরং (Watercolor)"
+  override val editorBrushRoundBristle = "গোল ব্রিসল তুলি"
+  override val editorBrushFlatGouache = "চ্যাপ্টা গুয়াশ"
+  override val editorBrushDryCalligraphy = "শুকনো তুলি (Dry)"
+  override val editorBrushSplatter = "ছিটানো রঙ (Splatter)"
+  override val editorMixedColorsLabel = "স্পেশাল মিক্সড রঙ"
+  override val editorSolidColorsLabel = "একক রঙ (Pure)"
+  override val editorBrushFlowLabel = "রঙের ঘনত্ব ও প্রবাহ"
   override val editorStylusOnly = "পাম রিজেকশন (শুধু স্টাইলাস)"
   override val editorStylusOnlyHint = "আঁকার সময় হাতের তালু বা আঙুলের ছোঁয়া উপেক্ষা করবে"
   override val editorStrokeSize = "দাগের পুরুত্ব"
@@ -1247,7 +1319,7 @@ object StringsBnBd : SankalanStrings {
   override val highContrastDescription = "ডার্ক ও লাইট উভয় মোডে লেখা ও বর্ডারের স্পষ্টতা বাড়ায়।"
   override val privacyAndStorageTitle = "গোপনীয়তা ও লোকাল স্টোরেজ"
   override val privacyAndStorageBody = "আপনার সমস্ত ডায়েরি, ভয়েস নোট ও পিন কোড সম্পূর্ণ অফলাইনে নিজস্ব ডিভাইসে সুরক্ষিত থাকে।"
-  override val appVersionLabel = "সংকলন-ৎ · সংস্করণ ১.০.৫ (NRST.tech)"
+  override val appVersionLabel = "সংকলন-ৎ · সংস্করণ ১.০.৬ (NRST.tech)"
 
   override val studioCatFlorals = "ফুল ও পাতা (প্যাক ২)"
   override val studioCatEphemera = "ইফেমেরা ও কাগজ (প্যাক ৩)"
@@ -1377,6 +1449,7 @@ object StringsBnBd : SankalanStrings {
   override val editorQuickOrbPen = "কলম / স্টাইলাস"
   override val editorQuickOrbPencil = "পেন্সিল"
   override val editorQuickOrbHighlighter = "হাইলাইটার"
+  override val editorQuickOrbBrush = "রংতুলি"
   override val editorQuickOrbEraser = "মুছনী (ইরেজার)"
   override val editorQuickOrbText = "কাগজে টাইপ"
   override val editorQuickOrbSticker = "স্টিকার যোগ"
@@ -1391,7 +1464,7 @@ object StringsBnBd : SankalanStrings {
   override val editorAlignLeft = "বাম সারিবদ্ধ"
   override val editorAlignCenter = "মাঝ বরাবর"
   override val editorAlignRight = "ডান সারিবদ্ধ"
-  override val editorRotateHandleHint = "উপরের সোনালি বিন্দু ঘোরান অথবা দুই আঙুলে ঘুরিয়ে ছোট-বড় করুন"
+  override val editorRotateHandleHint = "দুই আঙুলে ঘোরান, ছোট-বড় ও সরান; রেশিও-র সাইজ বদলের সময় বক্স দেখাবে"
   override val bookshelfEmptySlotCta = "এই তাকে নতুন ডায়েরি রাখুন"
   override val ownerSectionTitle = "নির্মাতা ও মালিকানা পরিচিতি"
   override val ownerCompanyLabel = "প্রতিষ্ঠান"
@@ -1443,30 +1516,50 @@ object StringsBnBd : SankalanStrings {
   override val stickerTitleLabel = "স্টিকারের নাম"
   override val stickerTitleHint = "যেমন: গোলাপ ফুলের স্টিকার"
   override val stickerTabCrop = "১. ক্রপ ও ঘোরান"
-  override val stickerTabCutout = "২. অবজেক্ট কাটআউট"
-  override val stickerTabBorder = "৩. স্টিকার বর্ডার"
+  override val stickerTabCutout = "২. অবজেক্ট সিলেক্ট"
+  override val stickerTabBorder = "৩. টেম্পলেট ও বর্ডার"
   override val stickerAspectFree = "মুক্ত ক্রপ"
   override val stickerAspectSquare = "১:১ বর্গ"
   override val stickerRotate90 = "৯০° ঘোরান"
   override val stickerResetCrop = "রিসেট ক্রপ"
-  override val stickerModeAuto = "অটো স্মার্ট"
+  override val stickerModeAuto = "অটো শনাক্ত"
   override val stickerModeLasso = "হাত দিয়ে ঘিরুন"
   override val stickerModeOriginal = "সম্পূর্ণ ছবি"
   override val stickerBrushKeep = "+ রাখুন"
   override val stickerBrushErase = "− মুছুন"
   override val stickerUndoStroke = "আনডু"
   override val stickerClearLasso = "দাগ মুছুন"
-  override val stickerSensitivityLabel = "স্মার্ট এজ সংবেদনশীলতা"
-  override val stickerLassoGuideHint = "আঙুল দিয়ে অবজেক্টের চারপাশে মোটামুটি ঘিরে দিন — ভিতরের স্মার্ট সফটওয়্যার আসল অবজেক্ট বরাবর নিখুঁতভাবে কেটে নেবে।"
-  override val stickerAutoGuideHint = "মাঝের মূল অবজেক্টটি স্বয়ংক্রিয়ভাবে আলাদা করা হচ্ছে। প্রয়োজনে + রাখুন বা − মুছুন দিয়ে নির্দেশনা দিন।"
+  override val stickerToolTapObject = "ট্যাপ করে ধরুন"
+  override val stickerAutoRedetectBtn = "পুনরায় অটো শনাক্ত"
+  override val stickerFitCropToObjectBtn = "অবজেক্টে ক্রপ ফিট"
+  override val stickerViewSelectionLabel = "সিলেকশন দেখুন"
+  override val stickerViewCutoutLabel = "কাটআউট প্রিভিউ"
+  override val stickerDetectedBoxLabel = "শনাক্তকৃত অবজেক্ট"
+  override val stickerSensitivityLabel = "অবজেক্ট নির্ভুলতা"
+  override val stickerLassoGuideHint = "আঙুল দিয়ে অবজেক্টের চারপাশে ঘিরে দিন — স্মার্ট এজ-স্ন্যাপ মূল অবজেক্ট ধরে সিলেক্ট করবে।"
+  override val stickerAutoGuideHint = "সোনালি সীমানার ভেতরের অবজেক্টটি সিলেক্ট হয়েছে। সেভ করলে সুন্দরমতো ক্রপ হয়ে যাবে—প্রয়োজনে ট্যাপ বা + রাখুন / − মুছুন দিয়ে নিখুঁত করুন।"
+  override val stickerTapGuideHint = "ছবির যেকোনো বস্তু বা অংশের ওপর সরাসরি ট্যাপ করুন — সম্পূর্ণ অবজেক্টটি অটোমেটিক সিলেক্ট হবে।"
+  override val stickerTemplateSectionTitle = "স্টিকার ফ্রেম ও ডিজাইন টেম্পলেট"
+  override val stickerTplDieCut = "ডাই-কাট"
+  override val stickerTplCamera = "ক্যামেরা ফ্রেম"
+  override val stickerTplPolaroid = "পোলারয়েড টেপ"
+  override val stickerTplStamp = "ডাকটিকিট"
+  override val stickerTplFilmStrip = "সিনেমা ফিল্ম"
+  override val stickerTplTornPaper = "ছেঁড়া কাগজ"
+  override val stickerTplArchWindow = "খিলান জানালা"
+  override val stickerTplGoldSeal = "সোনালি মেডেল"
+  override val stickerTplBotanicalOval = "ডিম্বাকৃতি ক্যামিও"
+  override val stickerTplTicketStub = "স্মৃতির টিকিট"
+  override val stickerTplSoftCloud = "মেঘলা ফ্রেম"
+  override val stickerTplHeart = "হৃদয় ফ্রেম"
   override val stickerBorderToggleLabel = "স্টিকার ডাই-কাট বর্ডার"
   override val stickerBorderThicknessLabel = "বর্ডারের পুরুত্ব"
   override val stickerBorderColorLabel = "বর্ডারের রঙ"
   override val stickerBorderGoldTrimLabel = "সোনালি হেয়ারলাইন বর্ডার"
   override val stickerBorderShadowLabel = "হালকা কাগজের ছায়া"
-  override val stickerSaveBtn = "স্টিকার সেভ করুন"
-  override val stickerSavingBtn = "প্রস্তুত হচ্ছে…"
-  override val stickerEditExistingBtn = "এডিট করুন"
+  override val stickerSaveBtn = "কনফার্ম ও সেভ"
+  override val stickerSavingBtn = "ক্রপ হচ্ছে…"
+  override val stickerEditExistingBtn = "টেম্পলেট / এডিট"
 }
 
 val LocalStrings = staticCompositionLocalOf<SankalanStrings> { StringsBnBd }

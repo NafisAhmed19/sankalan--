@@ -365,4 +365,107 @@ class CanvasEditorEngineTest {
     assertEquals(0.30f, movedSticker.y, 0.001f)
     assertEquals(90f, movedSticker.rotation, 0.001f)
   }
+
+  @Test
+  fun `rongtuli brush types mixed paints and stroke payload compatibility`() {
+    assertEquals(
+      com.example.features.editor.PenKind.BRUSH,
+      com.example.features.editor.PenKind.fromId("brush"),
+    )
+    assertEquals(5, com.example.features.editor.RongtuliBrushType.entries.size)
+    assertTrue(com.example.features.editor.RONGTULI_MIXED_COLORS.size >= 8)
+    com.example.features.editor.RONGTULI_MIXED_COLORS.forEach { mix ->
+      assertTrue(mix.nameEn.isNotBlank())
+      assertTrue(mix.nameBn.isNotBlank())
+      assertTrue(mix.primaryHex.startsWith("#"))
+      assertTrue(mix.secondaryHex.startsWith("#"))
+      assertTrue(mix.tertiaryHex.startsWith("#"))
+    }
+
+    val mix = com.example.features.editor.RONGTULI_MIXED_COLORS.first()
+    val payload =
+      com.example.features.editor.StrokePayload(
+        tool = com.example.features.editor.PenKind.BRUSH.id,
+        colorHex = mix.primaryHex,
+        widthRatio = 0.024f,
+        opacity = 0.85f,
+        points =
+          listOf(
+            com.example.features.editor.StrokePoint(0.1f, 0.2f, 0.6f),
+            com.example.features.editor.StrokePoint(0.4f, 0.5f, 0.8f),
+          ),
+        brushType = com.example.features.editor.RongtuliBrushType.WATERCOLOR.id,
+        secondaryColorHex = mix.secondaryHex,
+        tertiaryColorHex = mix.tertiaryHex,
+      )
+    val encoded = com.example.features.editor.CanvasPayloadCodec.encodeStroke(payload)
+    val decoded = com.example.features.editor.CanvasPayloadCodec.decodeStroke(encoded)
+    assertNotNull(decoded)
+    assertEquals("brush", decoded!!.tool)
+    assertEquals("watercolor", decoded.brushType)
+    assertEquals(mix.secondaryHex, decoded.secondaryColorHex)
+    assertEquals(mix.tertiaryHex, decoded.tertiaryColorHex)
+    assertEquals(2, decoded.points.size)
+
+    // Backwards-compatibility: legacy stroke JSON without brushType or secondary colors
+    val legacyJson =
+      """{"tool":"pen","colorHex":"#302C29","widthRatio":0.008,"opacity":1.0,"points":[{"x":0.2,"y":0.3,"pressure":0.5}]}"""
+    val legacyDecoded = com.example.features.editor.CanvasPayloadCodec.decodeStroke(legacyJson)
+    assertNotNull(legacyDecoded)
+    assertEquals("pen", legacyDecoded!!.tool)
+    assertNull(legacyDecoded.brushType)
+    assertNull(legacyDecoded.secondaryColorHex)
+    assertNull(legacyDecoded.tertiaryColorHex)
+  }
+
+  @Test
+  fun `aspect locked scaling preserves sticker and image ratio during pinch and resize`() {
+    val photoEl =
+      CanvasElement(
+        id = "img-ratio-1",
+        type = "image",
+        x = 0.20f,
+        y = 0.20f,
+        w = 0.40f,
+        h = 0.20f, // exact 2:1 aspect ratio
+        rotation = 0f,
+      )
+    // Top rotate handle must be ignored when includeRotateHandle = false (box-free sticker/photo mode)
+    assertNull(
+      CanvasTransformMath.hitTestElement(
+        nx = 0.40f,
+        ny = 0.145f,
+        el = photoEl,
+        canvasAspect = 0.72f,
+        isSelected = true,
+        includeRotateHandle = false,
+      )
+    )
+    // Even if candidate zoom tries to exceed max page width (0.98f), aspect ratio stays strictly 2:1
+    val clampedScale = CanvasTransformMath.computeAspectLockedScale(photoEl.w, photoEl.h, 3.0f)
+    val resized =
+      CanvasTransformMath.applyPinchRotateAndPan(
+        el = photoEl,
+        zoomFactor = clampedScale,
+        rotateDeltaDeg = 30f,
+        panDxNorm = 0f,
+        panDyNorm = 0f,
+      )
+    assertEquals(2.0f, resized.w / resized.h, 0.01f)
+    assertEquals(30f, resized.rotation, 0.01f)
+
+    // LiveElementTransform ratio resize state preserves exact aspect ratio on commit
+    val liveResize =
+      com.example.features.editor.LiveElementTransform(
+        targetIds = setOf(photoEl.id),
+        anchorElementId = photoEl.id,
+        scaleX = 1.5f,
+        scaleY = 1.5f,
+        isResizing = true,
+      )
+    assertTrue(liveResize.isResizing)
+    val committed = CanvasTransformMath.commitLiveTransform(listOf(photoEl), liveResize).first()
+    assertEquals(0.60f, committed.w, 0.001f)
+    assertEquals(0.30f, committed.h, 0.001f)
+  }
 }

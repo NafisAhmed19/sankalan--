@@ -9,6 +9,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +34,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.RotateRight
@@ -46,6 +49,8 @@ import androidx.compose.material.icons.outlined.Gesture
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -75,6 +80,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -95,10 +101,14 @@ import com.example.core.i18n.LocalStrings
 import com.example.ui.theme.LocalSankalanPalette
 import com.example.ui.theme.SankalanSpacing
 import com.example.ui.theme.SankalanTokens
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -110,6 +120,7 @@ private enum class StickerEditorTab {
 }
 
 private enum class CutoutTouchTool {
+  TAP_OBJECT,
   LASSO,
   KEEP,
   ERASE,
@@ -152,16 +163,19 @@ fun StickerCutoutEditorDialog(
   var rotationDegrees by remember { mutableIntStateOf(0) }
   var cropRect by remember { mutableStateOf(StickerCropRect(0f, 0f, 1f, 1f)) }
 
-  // Stage 2: Object Identification & Refinement state
+  // Stage 2: Object Identification & Selection Overlay state
   var cutoutMode by remember { mutableStateOf(StickerCutoutMode.AUTO_SUBJECT) }
-  var touchTool by remember { mutableStateOf(CutoutTouchTool.LASSO) }
+  var touchTool by remember { mutableStateOf(CutoutTouchTool.TAP_OBJECT) }
+  var showSelectionOverlay by remember { mutableStateOf(true) }
+  var tapSeeds by remember { mutableStateOf<List<Pair<Float, Float>>>(emptyList()) }
   var lassoPolygon by remember { mutableStateOf<List<Pair<Float, Float>>>(emptyList()) }
   var activeLassoTrace by remember { mutableStateOf<List<Pair<Float, Float>>>(emptyList()) }
   var brushStrokes by remember { mutableStateOf<List<StickerBrushStroke>>(emptyList()) }
   var activeBrushPoints by remember { mutableStateOf<List<Pair<Float, Float>>>(emptyList()) }
   var sensitivity by remember { mutableFloatStateOf(0.55f) }
 
-  // Stage 3: Sticker Border state (Initially ON per requirement!)
+  // Stage 3: Sticker Template & Border state (Die-Cut Initially ON)
+  var selectedTemplate by remember { mutableStateOf(StickerTemplateId.DIE_CUT_CLEAN) }
   var borderOptions by remember {
     mutableStateOf(
       StickerBorderOptions(
@@ -177,10 +191,13 @@ fun StickerCutoutEditorDialog(
   var isProcessingPreview by remember { mutableStateOf(false) }
   var isSaving by remember { mutableStateOf(false) }
 
-  // Working cropped bitmap for Crop Tab vs Cutout/Border preview
+  // Working cropped bitmap, luminous selection highlight overlay, detected bounds, and final sticker preview
   var croppedWorkingBitmap by remember(sourceBitmap) { mutableStateOf<Bitmap?>(null) }
   var rotatedSourceForCrop by remember(sourceBitmap) { mutableStateOf<Bitmap?>(null) }
+  var selectionOverlayBitmap by remember(sourceBitmap) { mutableStateOf<Bitmap?>(null) }
   var previewStickerBitmap by remember(sourceBitmap) { mutableStateOf<Bitmap?>(null) }
+  var detectedObjectBounds by remember(sourceBitmap) { mutableStateOf(StickerCropRect(0f, 0f, 1f, 1f)) }
+  var detectedCoveragePct by remember(sourceBitmap) { mutableIntStateOf(0) }
 
   // Update rotated bitmap for Crop Tab
   LaunchedEffect(sourceBitmap, rotationDegrees) {
@@ -212,24 +229,73 @@ fun StickerCutoutEditorDialog(
     croppedWorkingBitmap = nextCrop
   }
 
-  // Re-run smart object cutout + border preview whenever parameters change
-  LaunchedEffect(croppedWorkingBitmap, cutoutMode, lassoPolygon, brushStrokes, sensitivity, borderOptions) {
+  // Re-run smart object detection + selection overlay + framed sticker preview
+  LaunchedEffect(
+    croppedWorkingBitmap,
+    cutoutMode,
+    lassoPolygon,
+    brushStrokes,
+    tapSeeds,
+    sensitivity,
+    borderOptions,
+    selectedTemplate,
+  ) {
     val cropped = croppedWorkingBitmap?.takeIf { !it.isRecycled } ?: return@LaunchedEffect
     isProcessingPreview = true
     try {
-      val generated =
+      val (overlayBmp, stickerBmp, bounds, coveragePct) =
         withContext(Dispatchers.Default) {
-          StickerCutoutEngine.renderStickerBitmap(
-            cropped = cropped,
-            mode = cutoutMode,
-            lassoPolygon = lassoPolygon,
-            brushStrokes = brushStrokes,
-            sensitivity = sensitivity,
-            border = borderOptions,
-            trimOutput = false,
+          val w = cropped.width.coerceAtLeast(1)
+          val h = cropped.height.coerceAtLeast(1)
+          val px = IntArray(w * h)
+          cropped.getPixels(px, 0, w, 0, 0, w, h)
+          val detection =
+            StickerCutoutEngine.analyzeAndDetectObject(
+              pixels = px,
+              width = w,
+              height = h,
+              mode = cutoutMode,
+              lassoPolygon = lassoPolygon,
+              brushStrokes = brushStrokes,
+              sensitivity = sensitivity,
+              tapSeeds = tapSeeds,
+            )
+          val selOverlay = StickerCutoutEngine.renderSelectionOverlayBitmap(cropped, detection.alpha)
+          val sticker =
+            if (selectedTemplate != StickerTemplateId.DIE_CUT_CLEAN) {
+              StickerTemplateRenderer.renderFramedSticker(
+                sourcePixels = px,
+                alpha = detection.alpha,
+                objectBounds = detection.objectBounds,
+                width = w,
+                height = h,
+                mode = cutoutMode,
+                template = selectedTemplate,
+                border = borderOptions,
+              )
+            } else {
+              val (outPx, outW, outH) =
+                StickerCutoutEngine.applyDieCutStickerBorder(
+                  pixels = px,
+                  alpha = detection.alpha,
+                  width = w,
+                  height = h,
+                  border = borderOptions,
+                  trimToBounds = false,
+                )
+              Bitmap.createBitmap(outPx, outW, outH, Bitmap.Config.ARGB_8888)
+            }
+          QuadrupleResult(
+            selOverlay,
+            sticker,
+            detection.objectBounds,
+            (detection.coverageRatio * 100f).roundToInt(),
           )
         }
-      previewStickerBitmap = generated
+      selectionOverlayBitmap = overlayBmp
+      previewStickerBitmap = stickerBmp
+      detectedObjectBounds = bounds
+      detectedCoveragePct = coveragePct
     } finally {
       isProcessingPreview = false
     }
@@ -307,7 +373,7 @@ fun StickerCutoutEditorDialog(
                             source = fallbackSource,
                             cropRect = cropRect,
                             rotationDegrees = rotationDegrees,
-                            maxDim = 560,
+                            maxDim = 600,
                           )
                         val scaleFactor = max(1f, hiResCropped.width.toFloat() / 340f)
                         val scaledBorder =
@@ -323,6 +389,8 @@ fun StickerCutoutEditorDialog(
                             sensitivity = sensitivity,
                             border = scaledBorder,
                             trimOutput = true,
+                            tapSeeds = tapSeeds,
+                            template = selectedTemplate,
                           )
                         if (hiResCropped !== result && hiResCropped !== fallbackSource && !hiResCropped.isRecycled) {
                           hiResCropped.recycle()
@@ -374,7 +442,11 @@ fun StickerCutoutEditorDialog(
                   activeTab = activeTab,
                   rotatedSource = rotatedSourceForCrop,
                   croppedWorking = croppedWorkingBitmap,
+                  selectionOverlay = selectionOverlayBitmap,
                   previewSticker = previewStickerBitmap,
+                  showSelectionOverlay = showSelectionOverlay,
+                  detectedObjectBounds = detectedObjectBounds,
+                  detectedCoveragePct = detectedCoveragePct,
                   cropRect = cropRect,
                   onCropRectChange = { cropRect = it },
                   cutoutMode = cutoutMode,
@@ -383,8 +455,16 @@ fun StickerCutoutEditorDialog(
                   activeLassoTrace = activeLassoTrace,
                   brushStrokes = brushStrokes,
                   activeBrushPoints = activeBrushPoints,
+                  tapSeeds = tapSeeds,
+                  selectedTemplate = selectedTemplate,
                   borderOptions = borderOptions,
                   isProcessing = isProcessingPreview,
+                  onTapObjectPoint = { pt ->
+                    tapSeeds = (tapSeeds + pt).takeLast(5)
+                    if (cutoutMode == StickerCutoutMode.ORIGINAL_RECT) {
+                      cutoutMode = StickerCutoutMode.AUTO_SUBJECT
+                    }
+                  },
                   onLassoDrag = { pts -> activeLassoTrace = pts },
                   onLassoFinish = { pts ->
                     activeLassoTrace = emptyList()
@@ -420,6 +500,20 @@ fun StickerCutoutEditorDialog(
                   onSetSquareCrop = {
                     cropRect = StickerCropRect(0.12f, 0.12f, 0.88f, 0.88f)
                   },
+                  onFitCropToObject = {
+                    val safePrev = cropRect.normalized()
+                    val spanW = safePrev.right - safePrev.left
+                    val spanH = safePrev.bottom - safePrev.top
+                    val pad = 0.04f
+                    val nextL = (safePrev.left + (detectedObjectBounds.left - pad).coerceAtLeast(0f) * spanW)
+                    val nextT = (safePrev.top + (detectedObjectBounds.top - pad).coerceAtLeast(0f) * spanH)
+                    val nextR = (safePrev.left + (detectedObjectBounds.right + pad).coerceAtMost(1f) * spanW)
+                    val nextB = (safePrev.top + (detectedObjectBounds.bottom + pad).coerceAtMost(1f) * spanH)
+                    cropRect = StickerCropRect(nextL, nextT, nextR, nextB).normalized()
+                    tapSeeds = emptyList()
+                    brushStrokes = emptyList()
+                    lassoPolygon = emptyList()
+                  },
                   onResetCrop = {
                     cropRect = StickerCropRect(0f, 0f, 1f, 1f)
                     rotationDegrees = 0
@@ -430,23 +524,31 @@ fun StickerCutoutEditorDialog(
                     cutoutMode = next
                     if (next == StickerCutoutMode.LASSO_SMART_SNAP) {
                       touchTool = CutoutTouchTool.LASSO
+                    } else if (next == StickerCutoutMode.AUTO_SUBJECT && touchTool == CutoutTouchTool.LASSO) {
+                      touchTool = CutoutTouchTool.TAP_OBJECT
                     }
                   },
                   touchTool = touchTool,
                   onTouchToolChange = { touchTool = it },
-                  hasLasso = lassoPolygon.isNotEmpty(),
-                  canUndoStroke = brushStrokes.isNotEmpty(),
+                  showSelectionOverlay = showSelectionOverlay,
+                  onToggleSelectionOverlay = { showSelectionOverlay = it },
+                  hasRefinements = lassoPolygon.isNotEmpty() || brushStrokes.isNotEmpty() || tapSeeds.isNotEmpty(),
+                  canUndoStroke = brushStrokes.isNotEmpty() || tapSeeds.isNotEmpty(),
                   onUndoStroke = {
                     if (brushStrokes.isNotEmpty()) brushStrokes = brushStrokes.dropLast(1)
+                    else if (tapSeeds.isNotEmpty()) tapSeeds = tapSeeds.dropLast(1)
                   },
-                  onClearLasso = {
+                  onAutoRedetect = {
                     lassoPolygon = emptyList()
-                    if (cutoutMode == StickerCutoutMode.LASSO_SMART_SNAP) {
-                      cutoutMode = StickerCutoutMode.AUTO_SUBJECT
-                    }
+                    brushStrokes = emptyList()
+                    tapSeeds = emptyList()
+                    cutoutMode = StickerCutoutMode.AUTO_SUBJECT
+                    showSelectionOverlay = true
                   },
                   sensitivity = sensitivity,
                   onSensitivityChange = { sensitivity = it },
+                  selectedTemplate = selectedTemplate,
+                  onSelectTemplate = { selectedTemplate = it },
                   borderOptions = borderOptions,
                   onBorderOptionsChange = { borderOptions = it },
                 )
@@ -465,7 +567,11 @@ fun StickerCutoutEditorDialog(
                   activeTab = activeTab,
                   rotatedSource = rotatedSourceForCrop,
                   croppedWorking = croppedWorkingBitmap,
+                  selectionOverlay = selectionOverlayBitmap,
                   previewSticker = previewStickerBitmap,
+                  showSelectionOverlay = showSelectionOverlay,
+                  detectedObjectBounds = detectedObjectBounds,
+                  detectedCoveragePct = detectedCoveragePct,
                   cropRect = cropRect,
                   onCropRectChange = { cropRect = it },
                   cutoutMode = cutoutMode,
@@ -474,8 +580,16 @@ fun StickerCutoutEditorDialog(
                   activeLassoTrace = activeLassoTrace,
                   brushStrokes = brushStrokes,
                   activeBrushPoints = activeBrushPoints,
+                  tapSeeds = tapSeeds,
+                  selectedTemplate = selectedTemplate,
                   borderOptions = borderOptions,
                   isProcessing = isProcessingPreview,
+                  onTapObjectPoint = { pt ->
+                    tapSeeds = (tapSeeds + pt).takeLast(5)
+                    if (cutoutMode == StickerCutoutMode.ORIGINAL_RECT) {
+                      cutoutMode = StickerCutoutMode.AUTO_SUBJECT
+                    }
+                  },
                   onLassoDrag = { pts -> activeLassoTrace = pts },
                   onLassoFinish = { pts ->
                     activeLassoTrace = emptyList()
@@ -512,6 +626,20 @@ fun StickerCutoutEditorDialog(
                   onSetSquareCrop = {
                     cropRect = StickerCropRect(0.12f, 0.12f, 0.88f, 0.88f)
                   },
+                  onFitCropToObject = {
+                    val safePrev = cropRect.normalized()
+                    val spanW = safePrev.right - safePrev.left
+                    val spanH = safePrev.bottom - safePrev.top
+                    val pad = 0.04f
+                    val nextL = (safePrev.left + (detectedObjectBounds.left - pad).coerceAtLeast(0f) * spanW)
+                    val nextT = (safePrev.top + (detectedObjectBounds.top - pad).coerceAtLeast(0f) * spanH)
+                    val nextR = (safePrev.left + (detectedObjectBounds.right + pad).coerceAtMost(1f) * spanW)
+                    val nextB = (safePrev.top + (detectedObjectBounds.bottom + pad).coerceAtMost(1f) * spanH)
+                    cropRect = StickerCropRect(nextL, nextT, nextR, nextB).normalized()
+                    tapSeeds = emptyList()
+                    brushStrokes = emptyList()
+                    lassoPolygon = emptyList()
+                  },
                   onResetCrop = {
                     cropRect = StickerCropRect(0f, 0f, 1f, 1f)
                     rotationDegrees = 0
@@ -522,23 +650,31 @@ fun StickerCutoutEditorDialog(
                     cutoutMode = next
                     if (next == StickerCutoutMode.LASSO_SMART_SNAP) {
                       touchTool = CutoutTouchTool.LASSO
+                    } else if (next == StickerCutoutMode.AUTO_SUBJECT && touchTool == CutoutTouchTool.LASSO) {
+                      touchTool = CutoutTouchTool.TAP_OBJECT
                     }
                   },
                   touchTool = touchTool,
                   onTouchToolChange = { touchTool = it },
-                  hasLasso = lassoPolygon.isNotEmpty(),
-                  canUndoStroke = brushStrokes.isNotEmpty(),
+                  showSelectionOverlay = showSelectionOverlay,
+                  onToggleSelectionOverlay = { showSelectionOverlay = it },
+                  hasRefinements = lassoPolygon.isNotEmpty() || brushStrokes.isNotEmpty() || tapSeeds.isNotEmpty(),
+                  canUndoStroke = brushStrokes.isNotEmpty() || tapSeeds.isNotEmpty(),
                   onUndoStroke = {
                     if (brushStrokes.isNotEmpty()) brushStrokes = brushStrokes.dropLast(1)
+                    else if (tapSeeds.isNotEmpty()) tapSeeds = tapSeeds.dropLast(1)
                   },
-                  onClearLasso = {
+                  onAutoRedetect = {
                     lassoPolygon = emptyList()
-                    if (cutoutMode == StickerCutoutMode.LASSO_SMART_SNAP) {
-                      cutoutMode = StickerCutoutMode.AUTO_SUBJECT
-                    }
+                    brushStrokes = emptyList()
+                    tapSeeds = emptyList()
+                    cutoutMode = StickerCutoutMode.AUTO_SUBJECT
+                    showSelectionOverlay = true
                   },
                   sensitivity = sensitivity,
                   onSensitivityChange = { sensitivity = it },
+                  selectedTemplate = selectedTemplate,
+                  onSelectTemplate = { selectedTemplate = it },
                   borderOptions = borderOptions,
                   onBorderOptionsChange = { borderOptions = it },
                 )
@@ -552,12 +688,23 @@ fun StickerCutoutEditorDialog(
   }
 }
 
+private data class QuadrupleResult<A, B, C, D>(
+  val first: A,
+  val second: B,
+  val third: C,
+  val fourth: D,
+)
+
 @Composable
 private fun StickerStageViewport(
   activeTab: StickerEditorTab,
   rotatedSource: Bitmap?,
   croppedWorking: Bitmap?,
+  selectionOverlay: Bitmap?,
   previewSticker: Bitmap?,
+  showSelectionOverlay: Boolean,
+  detectedObjectBounds: StickerCropRect,
+  detectedCoveragePct: Int,
   cropRect: StickerCropRect,
   onCropRectChange: (StickerCropRect) -> Unit,
   cutoutMode: StickerCutoutMode,
@@ -566,18 +713,30 @@ private fun StickerStageViewport(
   activeLassoTrace: List<Pair<Float, Float>>,
   brushStrokes: List<StickerBrushStroke>,
   activeBrushPoints: List<Pair<Float, Float>>,
+  tapSeeds: List<Pair<Float, Float>>,
+  selectedTemplate: StickerTemplateId,
   borderOptions: StickerBorderOptions,
   isProcessing: Boolean,
+  onTapObjectPoint: (Pair<Float, Float>) -> Unit,
   onLassoDrag: (List<Pair<Float, Float>>) -> Unit,
   onLassoFinish: (List<Pair<Float, Float>>) -> Unit,
   onBrushDrag: (List<Pair<Float, Float>>) -> Unit,
   onBrushFinish: (StickerBrushAction, List<Pair<Float, Float>>) -> Unit,
 ) {
   val palette = LocalSankalanPalette.current
+  val strings = LocalStrings.current
+  val isSelectionMode =
+    activeTab == StickerEditorTab.CUTOUT &&
+      showSelectionOverlay &&
+      cutoutMode != StickerCutoutMode.ORIGINAL_RECT &&
+      selectionOverlay != null &&
+      !selectionOverlay.isRecycled
+
   val displayBitmap =
     when (activeTab) {
       StickerEditorTab.CROP -> rotatedSource
-      StickerEditorTab.CUTOUT, StickerEditorTab.BORDER -> previewSticker ?: croppedWorking
+      StickerEditorTab.CUTOUT -> if (isSelectionMode) selectionOverlay else (previewSticker ?: croppedWorking)
+      StickerEditorTab.BORDER -> previewSticker ?: croppedWorking
     }
 
   Surface(
@@ -614,7 +773,6 @@ private fun StickerStageViewport(
       if (displayBitmap != null && !displayBitmap.isRecycled) {
         val ratio = (displayBitmap.width.toFloat() / max(1, displayBitmap.height)).coerceIn(0.35f, 2.8f)
 
-        // When on Cutout Tab, render faint original cropped photo underneath so user sees background while circling/brushing!
         Box(
           modifier =
             Modifier
@@ -623,8 +781,11 @@ private fun StickerStageViewport(
               .fillMaxSize(),
           contentAlignment = Alignment.Center,
         ) {
+          // When showing die-cut result (not selection overlay), render faint original underneath for context
           if (
             activeTab == StickerEditorTab.CUTOUT &&
+            !isSelectionMode &&
+            selectedTemplate == StickerTemplateId.DIE_CUT_CLEAN &&
             croppedWorking != null &&
             !croppedWorking.isRecycled &&
             cutoutMode != StickerCutoutMode.ORIGINAL_RECT
@@ -652,9 +813,8 @@ private fun StickerStageViewport(
               onCropRectChange = onCropRectChange,
             )
           } else if (activeTab == StickerEditorTab.CUTOUT) {
-            // Adjust gesture mapping back to croppedWorking coordinates cleanly (accounting for border pad)
             val padRatio =
-              if (borderOptions.enabled) {
+              if (!isSelectionMode && selectedTemplate == StickerTemplateId.DIE_CUT_CLEAN && borderOptions.enabled) {
                 (borderOptions.thicknessPx + (if (borderOptions.shadowEnabled) 10 else 0) + 4).toFloat() /
                   max(1, (croppedWorking?.width ?: 340) + (borderOptions.thicknessPx + 14) * 2)
               } else {
@@ -667,12 +827,38 @@ private fun StickerStageViewport(
               lassoPolygon = lassoPolygon,
               activeLassoTrace = activeLassoTrace,
               activeBrushPoints = activeBrushPoints,
+              tapSeeds = tapSeeds,
+              detectedObjectBounds = detectedObjectBounds,
+              showBoundsBox = isSelectionMode,
+              onTapObjectPoint = onTapObjectPoint,
               onLassoDrag = onLassoDrag,
               onLassoFinish = onLassoFinish,
               onBrushDrag = onBrushDrag,
               onBrushFinish = onBrushFinish,
             )
           }
+        }
+      }
+
+      if (activeTab == StickerEditorTab.CUTOUT && cutoutMode != StickerCutoutMode.ORIGINAL_RECT && detectedCoveragePct > 0) {
+        val wPct = ((detectedObjectBounds.right - detectedObjectBounds.left) * 100f).roundToInt()
+        val hPct = ((detectedObjectBounds.bottom - detectedObjectBounds.top) * 100f).roundToInt()
+        Surface(
+          shape = RoundedCornerShape(999.dp),
+          color = SankalanTokens.Walnut900.copy(alpha = 0.86f),
+          border = BorderStroke(1.dp, palette.goldAccent.copy(alpha = 0.7f)),
+          modifier =
+            Modifier
+              .align(Alignment.TopStart)
+              .padding(10.dp)
+              .testTag("sticker_detected_bounds_badge"),
+        ) {
+          Text(
+            text = "${strings.stickerDetectedBoxLabel}: $wPct% × $hPct% ($detectedCoveragePct%)",
+            style = MaterialTheme.typography.labelSmall,
+            color = palette.goldAccent,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+          )
         }
       }
 
@@ -809,6 +995,10 @@ private fun CutoutTouchOverlay(
   lassoPolygon: List<Pair<Float, Float>>,
   activeLassoTrace: List<Pair<Float, Float>>,
   activeBrushPoints: List<Pair<Float, Float>>,
+  tapSeeds: List<Pair<Float, Float>>,
+  detectedObjectBounds: StickerCropRect,
+  showBoundsBox: Boolean,
+  onTapObjectPoint: (Pair<Float, Float>) -> Unit,
   onLassoDrag: (List<Pair<Float, Float>>) -> Unit,
   onLassoFinish: (List<Pair<Float, Float>>) -> Unit,
   onBrushDrag: (List<Pair<Float, Float>>) -> Unit,
@@ -838,41 +1028,91 @@ private fun CutoutTouchOverlay(
       Modifier
         .fillMaxSize()
         .pointerInput(touchTool, padRatio) {
-          detectDragGestures(
-            onDragStart = { pos ->
-              val p = mapOffsetToNorm(pos, size.width.toFloat(), size.height.toFloat())
-              dragPts = listOf(p)
-              if (touchTool == CutoutTouchTool.LASSO) onLassoDrag(dragPts)
-              else onBrushDrag(dragPts)
-            },
-            onDrag = { change, _ ->
-              change.consume()
-              val p = mapOffsetToNorm(change.position, size.width.toFloat(), size.height.toFloat())
-              val last = dragPts.lastOrNull()
-              if (last == null || hypot(p.first - last.first, p.second - last.second) > 0.012f) {
-                dragPts = dragPts + p
+          if (touchTool == CutoutTouchTool.TAP_OBJECT) {
+            detectTapGestures { pos ->
+              onTapObjectPoint(mapOffsetToNorm(pos, size.width.toFloat(), size.height.toFloat()))
+            }
+          } else {
+            detectDragGestures(
+              onDragStart = { pos ->
+                val p = mapOffsetToNorm(pos, size.width.toFloat(), size.height.toFloat())
+                dragPts = listOf(p)
                 if (touchTool == CutoutTouchTool.LASSO) onLassoDrag(dragPts)
                 else onBrushDrag(dragPts)
-              }
-            },
-            onDragEnd = {
-              val finished = dragPts
-              dragPts = emptyList()
-              when (touchTool) {
-                CutoutTouchTool.LASSO -> onLassoFinish(finished)
-                CutoutTouchTool.KEEP -> onBrushFinish(StickerBrushAction.KEEP_OBJECT, finished)
-                CutoutTouchTool.ERASE -> onBrushFinish(StickerBrushAction.ERASE_BACKGROUND, finished)
-              }
-            },
-            onDragCancel = {
-              dragPts = emptyList()
-              onLassoDrag(emptyList())
-              onBrushDrag(emptyList())
-            },
-          )
+              },
+              onDrag = { change, _ ->
+                change.consume()
+                val p = mapOffsetToNorm(change.position, size.width.toFloat(), size.height.toFloat())
+                val last = dragPts.lastOrNull()
+                if (last == null || hypot(p.first - last.first, p.second - last.second) > 0.012f) {
+                  dragPts = dragPts + p
+                  if (touchTool == CutoutTouchTool.LASSO) onLassoDrag(dragPts)
+                  else onBrushDrag(dragPts)
+                }
+              },
+              onDragEnd = {
+                val finished = dragPts
+                dragPts = emptyList()
+                when (touchTool) {
+                  CutoutTouchTool.LASSO -> onLassoFinish(finished)
+                  CutoutTouchTool.KEEP -> onBrushFinish(StickerBrushAction.KEEP_OBJECT, finished)
+                  CutoutTouchTool.ERASE -> onBrushFinish(StickerBrushAction.ERASE_BACKGROUND, finished)
+                  CutoutTouchTool.TAP_OBJECT -> Unit
+                }
+              },
+              onDragCancel = {
+                dragPts = emptyList()
+                onLassoDrag(emptyList())
+                onBrushDrag(emptyList())
+              },
+            )
+          }
         }
         .testTag("sticker_cutout_touch_canvas"),
   ) {
+    // Detected Object Bounding Frame + Corner Brackets when in Selection Highlight mode
+    if (showBoundsBox) {
+      val tl = normToCanvas(detectedObjectBounds.left to detectedObjectBounds.top, size.width, size.height)
+      val br = normToCanvas(detectedObjectBounds.right to detectedObjectBounds.bottom, size.width, size.height)
+      val bw = (br.x - tl.x).coerceAtLeast(8f)
+      val bh = (br.y - tl.y).coerceAtLeast(8f)
+      val gold = SankalanTokens.AntiqueGold
+
+      drawRect(
+        color = gold.copy(alpha = 0.62f),
+        topLeft = tl,
+        size = Size(bw, bh),
+        style =
+          Stroke(
+            width = 1.4.dp.toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)),
+          ),
+      )
+
+      val cornerLen = min(min(bw, bh) * 0.28f, 16.dp.toPx())
+      val bracketStroke = 2.6.dp.toPx()
+      // Top-Left bracket
+      drawLine(gold, tl, Offset(tl.x + cornerLen, tl.y), strokeWidth = bracketStroke, cap = StrokeCap.Round)
+      drawLine(gold, tl, Offset(tl.x, tl.y + cornerLen), strokeWidth = bracketStroke, cap = StrokeCap.Round)
+      // Top-Right bracket
+      drawLine(gold, Offset(br.x, tl.y), Offset(br.x - cornerLen, tl.y), strokeWidth = bracketStroke, cap = StrokeCap.Round)
+      drawLine(gold, Offset(br.x, tl.y), Offset(br.x, tl.y + cornerLen), strokeWidth = bracketStroke, cap = StrokeCap.Round)
+      // Bottom-Left bracket
+      drawLine(gold, Offset(tl.x, br.y), Offset(tl.x + cornerLen, br.y), strokeWidth = bracketStroke, cap = StrokeCap.Round)
+      drawLine(gold, Offset(tl.x, br.y), Offset(tl.x, br.y - cornerLen), strokeWidth = bracketStroke, cap = StrokeCap.Round)
+      // Bottom-Right bracket
+      drawLine(gold, br, Offset(br.x - cornerLen, br.y), strokeWidth = bracketStroke, cap = StrokeCap.Round)
+      drawLine(gold, br, Offset(br.x, br.y - cornerLen), strokeWidth = bracketStroke, cap = StrokeCap.Round)
+    }
+
+    // Tap-seed anchor dots
+    tapSeeds.forEach { seed ->
+      val c = normToCanvas(seed, size.width, size.height)
+      drawCircle(color = SankalanTokens.Walnut900, radius = 7.dp.toPx(), center = c)
+      drawCircle(color = SankalanTokens.AntiqueGold, radius = 5.dp.toPx(), center = c)
+      drawCircle(color = Color(0xFFFFF8EB), radius = 2.dp.toPx(), center = c)
+    }
+
     // Saved lasso silhouette (subtle gold dashed ring)
     if (lassoPolygon.size >= 3 && activeLassoTrace.isEmpty()) {
       val path = Path()
@@ -940,18 +1180,23 @@ private fun StickerEditorControlsPanel(
   onTitleChange: (String) -> Unit,
   cropRect: StickerCropRect,
   onSetSquareCrop: () -> Unit,
+  onFitCropToObject: () -> Unit,
   onResetCrop: () -> Unit,
   onRotate90: () -> Unit,
   cutoutMode: StickerCutoutMode,
   onCutoutModeChange: (StickerCutoutMode) -> Unit,
   touchTool: CutoutTouchTool,
   onTouchToolChange: (CutoutTouchTool) -> Unit,
-  hasLasso: Boolean,
+  showSelectionOverlay: Boolean,
+  onToggleSelectionOverlay: (Boolean) -> Unit,
+  hasRefinements: Boolean,
   canUndoStroke: Boolean,
   onUndoStroke: () -> Unit,
-  onClearLasso: () -> Unit,
+  onAutoRedetect: () -> Unit,
   sensitivity: Float,
   onSensitivityChange: (Float) -> Unit,
+  selectedTemplate: StickerTemplateId,
+  onSelectTemplate: (StickerTemplateId) -> Unit,
   borderOptions: StickerBorderOptions,
   onBorderOptionsChange: (StickerBorderOptions) -> Unit,
 ) {
@@ -1035,6 +1280,48 @@ private fun StickerEditorControlsPanel(
         }
 
         StickerEditorTab.CUTOUT -> {
+          // Selection Preview vs Cutout Preview Switch + Fit Crop to Object
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            FilterChip(
+              selected = showSelectionOverlay,
+              onClick = { onToggleSelectionOverlay(true) },
+              leadingIcon = { Icon(Icons.Outlined.Visibility, contentDescription = null, modifier = Modifier.size(15.dp)) },
+              label = { Text(strings.stickerViewSelectionLabel) },
+              colors =
+                FilterChipDefaults.filterChipColors(
+                  selectedContainerColor = palette.goldAccent.copy(alpha = 0.24f),
+                  selectedLabelColor = palette.goldAccent,
+                  selectedLeadingIconColor = palette.goldAccent,
+                ),
+              modifier = Modifier.testTag("sticker_view_selection_chip"),
+            )
+            FilterChip(
+              selected = !showSelectionOverlay,
+              onClick = { onToggleSelectionOverlay(false) },
+              leadingIcon = { Icon(Icons.Outlined.AutoFixHigh, contentDescription = null, modifier = Modifier.size(15.dp)) },
+              label = { Text(strings.stickerViewCutoutLabel) },
+              colors =
+                FilterChipDefaults.filterChipColors(
+                  selectedContainerColor = palette.goldAccent.copy(alpha = 0.24f),
+                  selectedLabelColor = palette.goldAccent,
+                  selectedLeadingIconColor = palette.goldAccent,
+                ),
+              modifier = Modifier.testTag("sticker_view_cutout_chip"),
+            )
+            OutlinedButton(
+              onClick = onFitCropToObject,
+              border = BorderStroke(1.dp, palette.borderGold),
+              modifier = Modifier.minimumInteractiveComponentSize().testTag("sticker_fit_crop_btn"),
+            ) {
+              Icon(Icons.Outlined.Crop, contentDescription = null, modifier = Modifier.size(15.dp))
+              Spacer(modifier = Modifier.width(4.dp))
+              Text(strings.stickerFitCropToObjectBtn, style = MaterialTheme.typography.labelMedium)
+            }
+          }
+
           FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1077,16 +1364,24 @@ private fun StickerEditorControlsPanel(
             )
           }
 
-          // Instruction Touch Tools: Finger Lasso / Keep + / Erase - / Undo / Clear
+          // Interactive Refinement Tools: Tap Object / Finger Lasso / Keep + / Erase - / Undo / Re-detect
           FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             FilterChip(
+              selected = touchTool == CutoutTouchTool.TAP_OBJECT,
+              onClick = { onTouchToolChange(CutoutTouchTool.TAP_OBJECT) },
+              leadingIcon = { Icon(Icons.Outlined.TouchApp, contentDescription = null, modifier = Modifier.size(15.dp)) },
+              label = { Text(strings.stickerToolTapObject) },
+              modifier = Modifier.testTag("sticker_tool_tap_object"),
+            )
+            FilterChip(
               selected = touchTool == CutoutTouchTool.LASSO,
               onClick = { onTouchToolChange(CutoutTouchTool.LASSO) },
               leadingIcon = { Icon(Icons.Outlined.Gesture, contentDescription = null, modifier = Modifier.size(15.dp)) },
               label = { Text(strings.stickerModeLasso) },
+              modifier = Modifier.testTag("sticker_tool_lasso"),
             )
             FilterChip(
               selected = touchTool == CutoutTouchTool.KEEP,
@@ -1105,29 +1400,31 @@ private fun StickerEditorControlsPanel(
             if (canUndoStroke) {
               OutlinedButton(
                 onClick = onUndoStroke,
-                modifier = Modifier.heightIn(min = 36.dp).testTag("sticker_undo_btn"),
+                modifier = Modifier.minimumInteractiveComponentSize().testTag("sticker_undo_btn"),
               ) {
                 Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = null, modifier = Modifier.size(15.dp))
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(strings.stickerUndoStroke, style = MaterialTheme.typography.labelMedium)
               }
             }
-            if (hasLasso) {
+            if (hasRefinements) {
               OutlinedButton(
-                onClick = onClearLasso,
-                modifier = Modifier.heightIn(min = 36.dp).testTag("sticker_clear_lasso_btn"),
+                onClick = onAutoRedetect,
+                modifier = Modifier.minimumInteractiveComponentSize().testTag("sticker_auto_redetect_btn"),
               ) {
-                Text(strings.stickerClearLasso, style = MaterialTheme.typography.labelMedium)
+                Icon(Icons.Outlined.RestartAlt, contentDescription = null, modifier = Modifier.size(15.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(strings.stickerAutoRedetectBtn, style = MaterialTheme.typography.labelMedium)
               }
             }
           }
 
           Text(
             text =
-              if (touchTool == CutoutTouchTool.LASSO || cutoutMode == StickerCutoutMode.LASSO_SMART_SNAP) {
-                strings.stickerLassoGuideHint
-              } else {
-                strings.stickerAutoGuideHint
+              when (touchTool) {
+                CutoutTouchTool.TAP_OBJECT -> strings.stickerTapGuideHint
+                CutoutTouchTool.LASSO -> strings.stickerLassoGuideHint
+                CutoutTouchTool.KEEP, CutoutTouchTool.ERASE -> strings.stickerAutoGuideHint
               },
             style = MaterialTheme.typography.bodySmall,
             color = palette.textSecondary,
@@ -1152,6 +1449,58 @@ private fun StickerEditorControlsPanel(
         }
 
         StickerEditorTab.BORDER -> {
+          // Template Gallery (12 curated frame & shape designs)
+          Text(
+            text = strings.stickerTemplateSectionTitle,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.goldAccent,
+          )
+          Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            StickerTemplateId.entries.forEach { tpl ->
+              val isSelected = selectedTemplate == tpl
+              Surface(
+                shape = MaterialTheme.shapes.small,
+                color = if (isSelected) palette.goldAccent.copy(alpha = 0.18f) else palette.shelfSurface,
+                border =
+                  BorderStroke(
+                    width = if (isSelected) 1.8.dp else 1.dp,
+                    color = if (isSelected) palette.goldAccent else palette.borderSubtle,
+                  ),
+                modifier =
+                  Modifier
+                    .minimumInteractiveComponentSize()
+                    .width(86.dp)
+                    .clip(MaterialTheme.shapes.small)
+                    .clickable(role = Role.RadioButton) { onSelectTemplate(tpl) }
+                    .testTag("sticker_template_${tpl.id}"),
+              ) {
+                Column(
+                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                  verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                  StickerTemplateMiniIcon(
+                    template = tpl,
+                    selected = isSelected,
+                    accentColor = palette.goldAccent,
+                    inkColor = palette.textPrimary,
+                  )
+                  Text(
+                    text = stickerTemplateLabel(tpl, strings),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isSelected) palette.goldAccent else palette.textPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              }
+            }
+          }
+
           Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -1176,18 +1525,20 @@ private fun StickerEditorControlsPanel(
           }
 
           if (borderOptions.enabled) {
-            Text(
-              text = "${strings.stickerBorderThicknessLabel}: ${borderOptions.thicknessPx}px",
-              style = MaterialTheme.typography.labelMedium,
-              color = palette.textPrimary,
-            )
-            Slider(
-              value = borderOptions.thicknessPx.toFloat(),
-              onValueChange = { onBorderOptionsChange(borderOptions.copy(thicknessPx = it.toInt())) },
-              valueRange = 4f..26f,
-              colors = SliderDefaults.colors(thumbColor = palette.goldAccent, activeTrackColor = palette.goldAccent),
-              modifier = Modifier.testTag("sticker_border_thickness_slider"),
-            )
+            if (selectedTemplate == StickerTemplateId.DIE_CUT_CLEAN) {
+              Text(
+                text = "${strings.stickerBorderThicknessLabel}: ${borderOptions.thicknessPx}px",
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.textPrimary,
+              )
+              Slider(
+                value = borderOptions.thicknessPx.toFloat(),
+                onValueChange = { onBorderOptionsChange(borderOptions.copy(thicknessPx = it.toInt())) },
+                valueRange = 4f..26f,
+                colors = SliderDefaults.colors(thumbColor = palette.goldAccent, activeTrackColor = palette.goldAccent),
+                modifier = Modifier.testTag("sticker_border_thickness_slider"),
+              )
+            }
 
             Text(
               text = strings.stickerBorderColorLabel,
@@ -1279,3 +1630,142 @@ private fun StickerEditorControlsPanel(
     }
   }
 }
+
+private fun stickerTemplateLabel(
+  tpl: StickerTemplateId,
+  strings: com.example.core.i18n.SankalanStrings,
+): String =
+  when (tpl) {
+    StickerTemplateId.DIE_CUT_CLEAN -> strings.stickerTplDieCut
+    StickerTemplateId.CAMERA_VIEWFINDER -> strings.stickerTplCamera
+    StickerTemplateId.POLAROID_TAPE -> strings.stickerTplPolaroid
+    StickerTemplateId.VINTAGE_STAMP -> strings.stickerTplStamp
+    StickerTemplateId.FILM_STRIP_FRAME -> strings.stickerTplFilmStrip
+    StickerTemplateId.TORN_SCRAPBOOK -> strings.stickerTplTornPaper
+    StickerTemplateId.ARCH_WINDOW -> strings.stickerTplArchWindow
+    StickerTemplateId.CIRCLE_SEAL -> strings.stickerTplGoldSeal
+    StickerTemplateId.BOTANICAL_OVAL -> strings.stickerTplBotanicalOval
+    StickerTemplateId.TICKET_STUB -> strings.stickerTplTicketStub
+    StickerTemplateId.SOFT_CLOUD_BADGE -> strings.stickerTplSoftCloud
+    StickerTemplateId.HEART_KEEPSAKE -> strings.stickerTplHeart
+  }
+
+@Composable
+private fun StickerTemplateMiniIcon(
+  template: StickerTemplateId,
+  selected: Boolean,
+  accentColor: Color,
+  inkColor: Color,
+) {
+  val strokeCol = if (selected) accentColor else inkColor.copy(alpha = 0.78f)
+  Canvas(modifier = Modifier.size(34.dp)) {
+    val w = size.width
+    val h = size.height
+    val strokeW = 1.8.dp.toPx()
+    when (template) {
+      StickerTemplateId.DIE_CUT_CLEAN -> {
+        drawRoundRect(
+          color = strokeCol,
+          topLeft = Offset(w * 0.14f, h * 0.14f),
+          size = Size(w * 0.72f, h * 0.72f),
+          cornerRadius = CornerRadius(10f, 10f),
+          style = Stroke(strokeW, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f))),
+        )
+        drawCircle(color = strokeCol, radius = w * 0.16f, center = Offset(w * 0.5f, h * 0.5f))
+      }
+      StickerTemplateId.CAMERA_VIEWFINDER -> {
+        drawRect(strokeCol, Offset(w * 0.1f, h * 0.14f), Size(w * 0.8f, h * 0.72f), style = Stroke(strokeW))
+        val cLen = w * 0.18f
+        // Corner focus brackets
+        drawLine(accentColor, Offset(w * 0.22f, h * 0.26f), Offset(w * 0.22f + cLen, h * 0.26f), strokeW)
+        drawLine(accentColor, Offset(w * 0.22f, h * 0.26f), Offset(w * 0.22f, h * 0.26f + cLen), strokeW)
+        drawLine(accentColor, Offset(w * 0.78f, h * 0.74f), Offset(w * 0.78f - cLen, h * 0.74f), strokeW)
+        drawLine(accentColor, Offset(w * 0.78f, h * 0.74f), Offset(w * 0.78f, h * 0.74f - cLen), strokeW)
+        // Red REC dot
+        drawCircle(color = Color(0xFFD64538), radius = 2.6.dp.toPx(), center = Offset(w * 0.72f, h * 0.26f))
+      }
+      StickerTemplateId.POLAROID_TAPE -> {
+        drawRect(strokeCol, Offset(w * 0.16f, h * 0.16f), Size(w * 0.68f, h * 0.74f), style = Stroke(strokeW))
+        drawRect(strokeCol.copy(alpha = 0.22f), Offset(w * 0.24f, h * 0.25f), Size(w * 0.52f, h * 0.44f))
+        // Washi tape strip across top
+        drawRect(accentColor.copy(alpha = 0.75f), Offset(w * 0.32f, h * 0.06f), Size(w * 0.36f, h * 0.12f))
+      }
+      StickerTemplateId.VINTAGE_STAMP -> {
+        drawRect(strokeCol, Offset(w * 0.16f, h * 0.12f), Size(w * 0.68f, h * 0.76f), style = Stroke(strokeW, pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f))))
+        drawRect(strokeCol.copy(alpha = 0.3f), Offset(w * 0.25f, h * 0.22f), Size(w * 0.50f, h * 0.56f), style = Stroke(1.dp.toPx()))
+      }
+      StickerTemplateId.FILM_STRIP_FRAME -> {
+        drawRoundRect(strokeCol, Offset(w * 0.08f, h * 0.18f), Size(w * 0.84f, h * 0.64f), CornerRadius(3f, 3f), style = Stroke(strokeW))
+        drawRect(strokeCol.copy(alpha = 0.22f), Offset(w * 0.16f, h * 0.31f), Size(w * 0.68f, h * 0.38f))
+        for (i in 0..3) {
+          val sx = w * (0.16f + i * 0.20f)
+          drawCircle(strokeCol, 1.5.dp.toPx(), Offset(sx, h * 0.24f))
+          drawCircle(strokeCol, 1.5.dp.toPx(), Offset(sx, h * 0.76f))
+        }
+      }
+      StickerTemplateId.TORN_SCRAPBOOK -> {
+        val p =
+          Path().apply {
+            moveTo(w * 0.14f, h * 0.18f)
+            lineTo(w * 0.38f, h * 0.13f)
+            lineTo(w * 0.64f, h * 0.19f)
+            lineTo(w * 0.86f, h * 0.14f)
+            lineTo(w * 0.83f, h * 0.84f)
+            lineTo(w * 0.55f, h * 0.79f)
+            lineTo(w * 0.30f, h * 0.85f)
+            lineTo(w * 0.15f, h * 0.80f)
+            close()
+          }
+        drawPath(p, strokeCol, style = Stroke(strokeW))
+      }
+      StickerTemplateId.ARCH_WINDOW -> {
+        val p =
+          Path().apply {
+            moveTo(w * 0.22f, h * 0.86f)
+            lineTo(w * 0.22f, h * 0.44f)
+            cubicTo(w * 0.22f, h * 0.10f, w * 0.78f, h * 0.10f, w * 0.78f, h * 0.44f)
+            lineTo(w * 0.78f, h * 0.86f)
+            close()
+          }
+        drawPath(p, strokeCol, style = Stroke(strokeW))
+      }
+      StickerTemplateId.CIRCLE_SEAL -> {
+        drawCircle(strokeCol, w * 0.38f, Offset(w * 0.5f, h * 0.5f), style = Stroke(strokeW))
+        drawCircle(accentColor, w * 0.29f, Offset(w * 0.5f, h * 0.5f), style = Stroke(1.2.dp.toPx()))
+      }
+      StickerTemplateId.BOTANICAL_OVAL -> {
+        drawOval(strokeCol, Offset(w * 0.22f, h * 0.12f), Size(w * 0.56f, h * 0.76f), style = Stroke(strokeW))
+        drawOval(accentColor.copy(alpha = 0.6f), Offset(w * 0.29f, h * 0.20f), Size(w * 0.42f, h * 0.60f), style = Stroke(1.dp.toPx()))
+      }
+      StickerTemplateId.TICKET_STUB -> {
+        drawRoundRect(strokeCol, Offset(w * 0.10f, h * 0.24f), Size(w * 0.80f, h * 0.52f), CornerRadius(5f, 5f), style = Stroke(strokeW))
+        drawLine(accentColor, Offset(w * 0.66f, h * 0.26f), Offset(w * 0.66f, h * 0.74f), 1.3.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 4f)))
+      }
+      StickerTemplateId.SOFT_CLOUD_BADGE -> {
+        val r = w * 0.22f
+        val centers =
+          listOf(
+            Offset(w * 0.36f, h * 0.38f),
+            Offset(w * 0.64f, h * 0.38f),
+            Offset(w * 0.36f, h * 0.62f),
+            Offset(w * 0.64f, h * 0.62f),
+            Offset(w * 0.50f, h * 0.50f),
+          )
+        centers.forEach { c ->
+          drawCircle(strokeCol, r, c, style = Stroke(strokeW))
+        }
+      }
+      StickerTemplateId.HEART_KEEPSAKE -> {
+        val p =
+          Path().apply {
+            moveTo(w * 0.50f, h * 0.82f)
+            cubicTo(w * 0.12f, h * 0.58f, w * 0.14f, h * 0.20f, w * 0.50f, h * 0.36f)
+            cubicTo(w * 0.86f, h * 0.20f, w * 0.88f, h * 0.58f, w * 0.50f, h * 0.82f)
+            close()
+          }
+        drawPath(p, strokeCol, style = Stroke(strokeW))
+      }
+    }
+  }
+}
+

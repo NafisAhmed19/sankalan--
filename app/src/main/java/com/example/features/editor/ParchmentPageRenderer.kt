@@ -81,10 +81,14 @@ import com.example.features.bookshelf.parseHexColor
 import com.example.features.studio.StudioAssetGraphic
 import com.example.features.studio.VoiceMemoryElementCard
 import com.example.features.studio.findPaperPreset
+import androidx.compose.ui.graphics.lerp as lerpColor
 import com.example.ui.theme.NotoSerifBengaliFontFamily
 import com.example.ui.theme.SankalanTokens
 import com.example.ui.theme.resolveEditorFontFamily
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Procedural Torn Paper / Deckle Edge Clip Shape for scrapbooking photos and notes.
@@ -170,32 +174,80 @@ fun ParchmentPageSurface(
       val canvasH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
       val scaleFactor = (canvasW / 360.dp.value / 2.2f).coerceIn(0.45f, 1.85f)
 
-      // 1. Paper grain / ruled / dot-grid / graph / tea-stained / kraft / airmail / obsidian markings
+      // 1. Ambient stationery sheen, tactile paper pattern, and physical 3D spine curvature
       Canvas(modifier = Modifier.fillMaxSize()) {
+        // Warm diagonal specular illumination so every paper sheet feels physical and luminous
+        drawRect(
+          brush =
+            Brush.linearGradient(
+              colors =
+                if (preset.isDarkPaper) {
+                  listOf(
+                    SankalanTokens.AntiqueGold.copy(alpha = 0.06f),
+                    Color.Transparent,
+                    Color.Black.copy(alpha = 0.24f),
+                  )
+                } else {
+                  listOf(
+                    Color.White.copy(alpha = 0.30f),
+                    Color.Transparent,
+                    SankalanTokens.Leather.copy(alpha = 0.06f),
+                  )
+                },
+              start = Offset.Zero,
+              end = Offset(size.width, size.height),
+            )
+        )
+
         when (preset.pattern) {
           "ruled" -> {
-            var y = size.height * 0.14f
-            val step = size.height * 0.055f
+            val marginColor =
+              if (preset.isDarkPaper) SankalanTokens.AntiqueGold.copy(alpha = 0.28f)
+              else SankalanTokens.Terracotta.copy(alpha = 0.26f)
+            val marginX = size.width * 0.105f
+            drawLine(
+              color = marginColor,
+              start = Offset(marginX, size.height * 0.04f),
+              end = Offset(marginX, size.height * 0.96f),
+              strokeWidth = 1.dp.toPx(),
+            )
+            // Classic double header rule
+            val headY = size.height * 0.115f
+            drawLine(
+              color = marginColor.copy(alpha = marginColor.alpha * 1.15f),
+              start = Offset(size.width * 0.055f, headY),
+              end = Offset(size.width * 0.945f, headY),
+              strokeWidth = 1.dp.toPx(),
+            )
+            drawLine(
+              color = marginColor.copy(alpha = marginColor.alpha * 0.7f),
+              start = Offset(size.width * 0.055f, headY + 3.dp.toPx()),
+              end = Offset(size.width * 0.945f, headY + 3.dp.toPx()),
+              strokeWidth = 0.6.dp.toPx(),
+            )
+            var y = size.height * 0.155f
+            val step = size.height * 0.052f
             while (y < size.height * 0.94f) {
               drawLine(
                 color = lineInk,
-                start = Offset(size.width * 0.06f, y),
-                end = Offset(size.width * 0.94f, y),
-                strokeWidth = 0.9.dp.toPx(),
+                start = Offset(size.width * 0.055f, y),
+                end = Offset(size.width * 0.945f, y),
+                strokeWidth = 0.85.dp.toPx(),
               )
               y += step
             }
           }
           "dot_grid" -> {
-            val stepX = size.width * 0.06f
-            val stepY = size.height * 0.045f
+            val stepX = size.width * 0.058f
+            val stepY = size.height * 0.043f
+            val dotColor = lineInk.copy(alpha = (lineInk.alpha * 1.45f).coerceAtMost(0.46f))
             var y = size.height * 0.10f
             while (y < size.height * 0.94f) {
               var x = size.width * 0.08f
               while (x < size.width * 0.93f) {
                 drawCircle(
-                  color = lineInk.copy(alpha = (lineInk.alpha * 1.4f).coerceAtMost(0.45f)),
-                  radius = 1.dp.toPx(),
+                  color = dotColor,
+                  radius = 1.05.dp.toPx(),
                   center = Offset(x, y),
                 )
                 x += stepX
@@ -204,106 +256,208 @@ fun ParchmentPageSurface(
             }
           }
           "graph" -> {
-            val step = size.width * 0.065f
-            var x = size.width * 0.06f
-            while (x < size.width * 0.94f) {
-              drawLine(color = lineInk, start = Offset(x, size.height * 0.06f), end = Offset(x, size.height * 0.94f), strokeWidth = 0.7.dp.toPx())
-              x += step
-            }
-            var y = size.height * 0.06f
-            while (y < size.height * 0.94f) {
-              drawLine(color = lineInk, start = Offset(size.width * 0.06f, y), end = Offset(size.width * 0.94f, y), strokeWidth = 0.7.dp.toPx())
-              y += step
-            }
-          }
-          "tea_stained" -> {
-            drawCircle(
-              color = SankalanTokens.Leather.copy(alpha = 0.08f),
-              radius = size.width * 0.34f,
-              center = Offset(size.width * 0.85f, size.height * 0.14f),
-            )
-            drawCircle(
-              color = SankalanTokens.Leather.copy(alpha = 0.06f),
-              radius = size.width * 0.28f,
-              center = Offset(size.width * 0.16f, size.height * 0.86f),
-            )
-          }
-          "kraft" -> {
-            var y = size.height * 0.05f
-            val step = size.height * 0.07f
-            while (y < size.height) {
+            val left = size.width * 0.06f
+            val right = size.width * 0.94f
+            val top = size.height * 0.06f
+            val bottom = size.height * 0.94f
+            val step = size.width * 0.055f
+            val minorInk = lineInk.copy(alpha = lineInk.alpha * 0.72f)
+            val majorInk = lineInk.copy(alpha = (lineInk.alpha * 1.55f).coerceAtMost(0.32f))
+            var colIdx = 0
+            var x = left
+            while (x <= right + 1f) {
               drawLine(
-                color = SankalanTokens.Walnut700.copy(alpha = 0.09f),
-                start = Offset(0f, y),
-                end = Offset(size.width, y + 4.dp.toPx()),
-                strokeWidth = 1.dp.toPx(),
+                color = if (colIdx % 4 == 0) majorInk else minorInk,
+                start = Offset(x, top),
+                end = Offset(x, bottom),
+                strokeWidth = (if (colIdx % 4 == 0) 1.dp else 0.55.dp).toPx(),
+              )
+              x += step
+              colIdx++
+            }
+            var rowIdx = 0
+            var y = top
+            while (y <= bottom + 1f) {
+              drawLine(
+                color = if (rowIdx % 4 == 0) majorInk else minorInk,
+                start = Offset(left, y),
+                end = Offset(right, y),
+                strokeWidth = (if (rowIdx % 4 == 0) 1.dp else 0.55.dp).toPx(),
               )
               y += step
+              rowIdx++
+            }
+            drawRect(
+              color = majorInk,
+              topLeft = Offset(left, top),
+              size = Size(right - left, bottom - top),
+              style = Stroke(width = 1.dp.toPx()),
+            )
+          }
+          "tea_stained" -> {
+            // Layered vintage watercolor washes & organic tea rings
+            drawCircle(
+              color = SankalanTokens.Leather.copy(alpha = 0.08f),
+              radius = size.width * 0.36f,
+              center = Offset(size.width * 0.86f, size.height * 0.13f),
+            )
+            drawCircle(
+              color = SankalanTokens.Leather.copy(alpha = 0.12f),
+              radius = size.width * 0.36f,
+              center = Offset(size.width * 0.86f, size.height * 0.13f),
+              style = Stroke(width = 2.dp.toPx()),
+            )
+            drawCircle(
+              color = SankalanTokens.Leather.copy(alpha = 0.065f),
+              radius = size.width * 0.30f,
+              center = Offset(size.width * 0.15f, size.height * 0.87f),
+            )
+            drawCircle(
+              color = SankalanTokens.AntiqueGold.copy(alpha = 0.06f),
+              radius = size.width * 0.22f,
+              center = Offset(size.width * 0.78f, size.height * 0.76f),
+            )
+            listOf(
+              Offset(0.18f, 0.24f) to 1.6f,
+              Offset(0.74f, 0.34f) to 1.2f,
+              Offset(0.32f, 0.72f) to 1.5f,
+              Offset(0.84f, 0.62f) to 1.8f,
+              Offset(0.56f, 0.16f) to 1.1f,
+            ).forEach { (pt, rad) ->
+              drawCircle(
+                color = SankalanTokens.Leather.copy(alpha = 0.14f),
+                radius = rad.dp.toPx(),
+                center = Offset(size.width * pt.x, size.height * pt.y),
+              )
+            }
+          }
+          "kraft" -> {
+            var y = size.height * 0.04f
+            val step = size.height * 0.055f
+            while (y < size.height) {
+              drawLine(
+                color = SankalanTokens.Walnut700.copy(alpha = 0.085f),
+                start = Offset(0f, y),
+                end = Offset(size.width, y + 3.dp.toPx()),
+                strokeWidth = 0.9.dp.toPx(),
+              )
+              y += step
+            }
+            for (k in 0 until 24) {
+              val fx = ((k * 37 + 13) % 92 + 4) / 100f * size.width
+              val fy = ((k * 53 + 19) % 92 + 4) / 100f * size.height
+              val dx = if (k % 2 == 0) 6.dp.toPx() else -5.dp.toPx()
+              drawLine(
+                color = SankalanTokens.Walnut900.copy(alpha = 0.11f),
+                start = Offset(fx, fy),
+                end = Offset(fx + dx, fy + 2.5.dp.toPx()),
+                strokeWidth = 0.9.dp.toPx(),
+                cap = StrokeCap.Round,
+              )
             }
           }
           "airmail" -> {
             val stripeW = 14.dp.toPx()
+            val insetYTop = 7.dp.toPx()
+            val insetYBottom = size.height - 7.dp.toPx()
             var x = 8.dp.toPx()
             var flip = true
-            while (x < size.width - 8.dp.toPx()) {
-              drawLine(
-                color = if (flip) SankalanTokens.Terracotta.copy(alpha = 0.5f) else Color(0xFF2A4365).copy(alpha = 0.5f),
-                start = Offset(x, 6.dp.toPx()),
-                end = Offset((x + stripeW * 0.7f).coerceAtMost(size.width - 8.dp.toPx()), 6.dp.toPx()),
-                strokeWidth = 3.dp.toPx(),
-              )
+            while (x < size.width - 10.dp.toPx()) {
+              val c = if (flip) SankalanTokens.Terracotta.copy(alpha = 0.56f) else Color(0xFF2A4365).copy(alpha = 0.56f)
+              val endX = (x + stripeW * 0.68f).coerceAtMost(size.width - 8.dp.toPx())
+              drawLine(color = c, start = Offset(x, insetYTop), end = Offset(endX, insetYTop), strokeWidth = 3.2.dp.toPx())
+              drawLine(color = c, start = Offset(x, insetYBottom), end = Offset(endX, insetYBottom), strokeWidth = 3.2.dp.toPx())
               x += stripeW
               flip = !flip
             }
-          }
-          "obsidian_gold" -> {
-            val inset = 10.dp.toPx()
             drawRect(
-              color = SankalanTokens.AntiqueGold.copy(alpha = 0.45f),
-              topLeft = Offset(inset, inset),
-              size = Size(size.width - inset * 2, size.height - inset * 2),
-              style = Stroke(width = 1.dp.toPx()),
+              color = Color(0xFF2A4365).copy(alpha = 0.16f),
+              topLeft = Offset(12.dp.toPx(), 14.dp.toPx()),
+              size = Size((size.width - 24.dp.toPx()).coerceAtLeast(1f), (size.height - 28.dp.toPx()).coerceAtLeast(1f)),
+              style = Stroke(width = 0.9.dp.toPx()),
             )
           }
+          "obsidian_gold" -> {
+            val outer = 10.dp.toPx()
+            val inner = 15.dp.toPx()
+            drawRect(
+              color = SankalanTokens.AntiqueGold.copy(alpha = 0.52f),
+              topLeft = Offset(outer, outer),
+              size = Size(size.width - outer * 2, size.height - outer * 2),
+              style = Stroke(width = 1.2.dp.toPx()),
+            )
+            drawRect(
+              color = SankalanTokens.AntiqueGold.copy(alpha = 0.28f),
+              topLeft = Offset(inner, inner),
+              size = Size(size.width - inner * 2, size.height - inner * 2),
+              style = Stroke(width = 0.7.dp.toPx()),
+            )
+            listOf(
+              Offset(outer, outer),
+              Offset(size.width - outer, outer),
+              Offset(outer, size.height - outer),
+              Offset(size.width - outer, size.height - outer),
+            ).forEach { corner ->
+              drawCircle(color = SankalanTokens.GoldHighlight.copy(alpha = 0.8f), radius = 2.6.dp.toPx(), center = corner)
+            }
+          }
           else -> {
-            // Subtle laid paper vertical shimmer lines
-            val step = size.width * 0.08f
-            var x = step
+            // Fine laid cotton paper: crisp horizontal laid ribs + subtle vertical chain weave
+            val weaveColor =
+              if (preset.isDarkPaper) SankalanTokens.AntiqueGold.copy(alpha = 0.09f)
+              else SankalanTokens.Leather.copy(alpha = 0.045f)
+            val chainColor =
+              if (preset.isDarkPaper) SankalanTokens.AntiqueGold.copy(alpha = 0.16f)
+              else SankalanTokens.PaperShadow.copy(alpha = 0.28f)
+            var ry = 8.dp.toPx()
+            val ribStep = 7.dp.toPx()
+            while (ry < size.height) {
+              drawLine(
+                color = weaveColor,
+                start = Offset(0f, ry),
+                end = Offset(size.width, ry),
+                strokeWidth = 0.6.dp.toPx(),
+              )
+              ry += ribStep
+            }
+            val chainStep = size.width * 0.085f
+            var x = chainStep
             while (x < size.width) {
               drawLine(
-                color = (if (preset.isDarkPaper) SankalanTokens.AntiqueGold else SankalanTokens.PaperShadow).copy(alpha = 0.18f),
+                color = chainColor,
                 start = Offset(x, 0f),
                 end = Offset(x, size.height),
                 strokeWidth = 0.7.dp.toPx(),
               )
-              x += step
+              x += chainStep
             }
           }
         }
 
-        // Physical left spine binding gutter shadow & warm paper edge vignette
+        // Physical left spine binding gutter shadow & subtle curvature ridge highlight
         drawRect(
           brush =
             Brush.horizontalGradient(
               colors =
                 listOf(
-                  Color.Black.copy(alpha = if (preset.isDarkPaper) 0.28f else 0.11f),
+                  Color.Black.copy(alpha = if (preset.isDarkPaper) 0.34f else 0.13f),
+                  (if (preset.isDarkPaper) SankalanTokens.AntiqueGold else Color.White).copy(alpha = if (preset.isDarkPaper) 0.04f else 0.18f),
                   Color.Transparent,
                 ),
               startX = 0f,
-              endX = size.width * 0.065f,
+              endX = size.width * 0.075f,
             ),
           topLeft = Offset.Zero,
-          size = Size(size.width * 0.065f, size.height),
+          size = Size(size.width * 0.075f, size.height),
         )
-        // Soft bottom/right aged paper shadow depth
+        // Soft bottom/right aged paper shadow depth + crisp inner highlight edge
         drawRect(
           brush =
             Brush.verticalGradient(
               colors =
                 listOf(
                   Color.Transparent,
-                  (if (preset.isDarkPaper) Color.Black else SankalanTokens.Leather).copy(alpha = 0.055f),
+                  (if (preset.isDarkPaper) Color.Black else SankalanTokens.Leather).copy(alpha = 0.065f),
                 ),
               startY = size.height * 0.85f,
               endY = size.height,
@@ -311,16 +465,29 @@ fun ParchmentPageSurface(
           topLeft = Offset(0f, size.height * 0.85f),
           size = Size(size.width, size.height * 0.15f),
         )
+        if (!preset.isDarkPaper && page.background.edgeStyle == "clean_cut") {
+          drawRoundRect(
+            color = Color.White.copy(alpha = 0.45f),
+            topLeft = Offset(1.5.dp.toPx(), 1.5.dp.toPx()),
+            size = Size((size.width - 3.dp.toPx()).coerceAtLeast(1f), (size.height - 3.dp.toPx()).coerceAtLeast(1f)),
+            cornerRadius = CornerRadius(9.dp.toPx()),
+            style = Stroke(width = 1.dp.toPx()),
+          )
+        }
       }
 
       // 2. Optional Page Header (Date, Mood, Pin, Title)
       if (!page.dateIso.isNullOrBlank() || !page.mood.isNullOrBlank() || !page.title.isNullOrBlank() || page.pinned) {
+        val pillBg =
+          if (preset.isDarkPaper) SankalanTokens.Walnut800.copy(alpha = 0.72f)
+          else SankalanTokens.Leather.copy(alpha = 0.08f)
+        val moodTint = if (preset.isDarkPaper) SankalanTokens.GoldHighlight else SankalanTokens.Sage
         Column(
           modifier =
             Modifier
               .fillMaxWidth()
-              .padding(horizontal = 14.dp, vertical = 10.dp),
-          verticalArrangement = Arrangement.spacedBy(4.dp),
+              .padding(horizontal = 15.dp, vertical = 11.dp),
+          verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
           Row(
             modifier = Modifier.fillMaxWidth(),
@@ -329,41 +496,55 @@ fun ParchmentPageSurface(
           ) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
               if (!page.dateIso.isNullOrBlank()) {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(3.dp),
+                Surface(
+                  shape = RoundedCornerShape(8.dp),
+                  color = pillBg,
+                  border = BorderStroke(0.7.dp, SankalanTokens.AntiqueGold.copy(alpha = 0.35f)),
                 ) {
-                  Icon(
-                    imageVector = Icons.Outlined.CalendarToday,
-                    contentDescription = null,
-                    tint = if (preset.isDarkPaper) SankalanTokens.AntiqueGold else SankalanTokens.Leather,
-                    modifier = Modifier.size(11.dp),
-                  )
-                  Text(
-                    text = formatDigits(page.dateIso, numeralStyle),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontSize = 10.sp,
-                    color = headerInk,
-                  )
+                  Row(
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Outlined.CalendarToday,
+                      contentDescription = null,
+                      tint = if (preset.isDarkPaper) SankalanTokens.AntiqueGold else SankalanTokens.Leather,
+                      modifier = Modifier.size(10.dp),
+                    )
+                    Text(
+                      text = formatDigits(page.dateIso, numeralStyle),
+                      style = MaterialTheme.typography.labelSmall,
+                      fontSize = 10.sp,
+                      color = headerInk,
+                    )
+                  }
                 }
               }
               if (!page.mood.isNullOrBlank()) {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(3.dp),
+                Surface(
+                  shape = RoundedCornerShape(8.dp),
+                  color = moodTint.copy(alpha = 0.13f),
+                  border = BorderStroke(0.7.dp, moodTint.copy(alpha = 0.38f)),
                 ) {
-                  Icon(
-                    imageVector = Icons.Outlined.Mood,
-                    contentDescription = null,
-                    tint = if (preset.isDarkPaper) SankalanTokens.GoldHighlight else SankalanTokens.Sage,
-                    modifier = Modifier.size(11.dp),
-                  )
-                  Text(
-                    text = page.mood,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontSize = 10.sp,
-                    color = if (preset.isDarkPaper) SankalanTokens.GoldHighlight else SankalanTokens.Sage,
-                  )
+                  Row(
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Outlined.Mood,
+                      contentDescription = null,
+                      tint = moodTint,
+                      modifier = Modifier.size(10.dp),
+                    )
+                    Text(
+                      text = page.mood,
+                      style = MaterialTheme.typography.labelSmall,
+                      fontSize = 10.sp,
+                      color = moodTint,
+                    )
+                  }
                 }
               }
             }
@@ -381,17 +562,41 @@ fun ParchmentPageSurface(
               text = page.title,
               fontFamily = NotoSerifBengaliFontFamily,
               fontWeight = FontWeight.SemiBold,
-              fontSize = (15f * scaleFactor.coerceAtLeast(0.85f)).sp,
+              fontSize = (15.5f * scaleFactor.coerceAtLeast(0.85f)).sp,
               color = headerInk,
               maxLines = 1,
             )
-            Box(
-              modifier =
-                Modifier
-                  .fillMaxWidth()
-                  .height(1.dp)
-                  .background(SankalanTokens.AntiqueGold.copy(alpha = 0.35f))
-            )
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Box(
+                modifier =
+                  Modifier
+                    .weight(1f)
+                    .height(1.dp)
+                    .background(
+                      Brush.horizontalGradient(
+                        colors = listOf(SankalanTokens.AntiqueGold.copy(alpha = 0.55f), SankalanTokens.AntiqueGold.copy(alpha = 0.15f))
+                      )
+                    )
+              )
+              Box(
+                modifier =
+                  Modifier
+                    .size(4.dp)
+                    .rotate(45f)
+                    .background(SankalanTokens.AntiqueGold.copy(alpha = 0.72f))
+              )
+              Box(
+                modifier =
+                  Modifier
+                    .weight(0.25f)
+                    .height(1.dp)
+                    .background(SankalanTokens.AntiqueGold.copy(alpha = 0.18f))
+              )
+            }
           }
         }
       }
@@ -413,9 +618,13 @@ fun ParchmentPageSurface(
             val pwDp = with(density) { (el.w * canvasW).toDp() }
             val phDp = with(density) { (el.h * canvasH).toDp() }
             val isPageBody = isPageBodyElement(el)
+            val isTextElement = el.type == "text"
             val isDiagramBox = isDiagramTextBox(el) && el.assetId == DIAGRAM_BOX_ASSET_ID
             val isSelected = !isPageBody && el.id == selectedElementId
-            val isInlineEditing = el.id == inlineEditingElementId && el.type == "text" && onInlineTextChange != null
+            val isInlineEditing = el.id == inlineEditingElementId && isTextElement && onInlineTextChange != null
+            val activeLt = if (!isPageBody) liveTransformProvider() else null
+            val isRatioResizing = activeLt?.isResizing == true && activeLt.anchorElementId == el.id
+            val isLiveRotating = activeLt?.showRotationBadge == true && activeLt.anchorElementId == el.id
 
             Box(
               modifier =
@@ -456,11 +665,17 @@ fun ParchmentPageSurface(
                             color = SankalanTokens.AntiqueGold,
                             shape = RoundedCornerShape(6.dp),
                           )
-                      isSelected ->
+                      isSelected && isTextElement ->
                         Modifier.border(
                           width = 1.8.dp,
                           color = SankalanTokens.AntiqueGold,
                           shape = RoundedCornerShape(5.dp),
+                        )
+                      isRatioResizing ->
+                        Modifier.border(
+                          width = 1.6.dp,
+                          color = SankalanTokens.AntiqueGold.copy(alpha = 0.92f),
+                          shape = RoundedCornerShape(4.dp),
                         )
                       isDiagramBox ->
                         Modifier
@@ -516,79 +731,145 @@ fun ParchmentPageSurface(
                   )
               }
 
-              if (isSelected && !isInlineEditing) {
-                // Top-center rotation stem & enlarged gold rotate handle knob
-                Box(
-                  modifier =
-                    Modifier
-                      .align(Alignment.TopCenter)
-                      .offset(y = (-30).dp),
-                  contentAlignment = Alignment.TopCenter,
-                ) {
-                  Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Surface(
-                      shape = CircleShape,
-                      color = SankalanTokens.AntiqueGold,
-                      border = BorderStroke(1.6.dp, SankalanTokens.Walnut900),
-                      shadowElevation = 4.dp,
-                      modifier = Modifier.size(24.dp),
-                    ) {
-                      Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                          imageVector = Icons.Outlined.RotateRight,
-                          contentDescription = null,
-                          tint = SankalanTokens.Walnut900,
-                          modifier = Modifier.size(15.dp),
-                        )
+              if (!isInlineEditing) {
+                if (isTextElement && isSelected) {
+                  // Top-center rotation stem & gold rotate handle knob for text boxes
+                  Box(
+                    modifier =
+                      Modifier
+                        .align(Alignment.TopCenter)
+                        .offset(y = (-30).dp),
+                    contentAlignment = Alignment.TopCenter,
+                  ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                      Surface(
+                        shape = CircleShape,
+                        color = SankalanTokens.AntiqueGold,
+                        border = BorderStroke(1.6.dp, SankalanTokens.Walnut900),
+                        shadowElevation = 4.dp,
+                        modifier = Modifier.size(24.dp),
+                      ) {
+                        Box(contentAlignment = Alignment.Center) {
+                          Icon(
+                            imageVector = Icons.Outlined.RotateRight,
+                            contentDescription = null,
+                            tint = SankalanTokens.Walnut900,
+                            modifier = Modifier.size(15.dp),
+                          )
+                        }
                       }
+                      Box(
+                        modifier =
+                          Modifier
+                            .width(1.8.dp)
+                            .height(8.dp)
+                            .background(SankalanTokens.AntiqueGold)
+                      )
                     }
+                  }
+
+                  val liveAngle =
+                    if (activeLt != null && activeLt.anchorElementId == el.id) {
+                      activeLt.rotationOverrideDeg ?: (el.rotation + activeLt.rotationDeltaDeg)
+                    } else {
+                      el.rotation
+                    }
+                  if (showRotationAngleBadge || isLiveRotating || kotlin.math.abs(liveAngle) > 0.5f) {
+                    Surface(
+                      shape = RoundedCornerShape(8.dp),
+                      color = SankalanTokens.Walnut900.copy(alpha = 0.88f),
+                      border = BorderStroke(1.dp, SankalanTokens.AntiqueGold),
+                      modifier = Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-24).dp),
+                    ) {
+                      Text(
+                        text = "${(((liveAngle % 360f) + 360f) % 360f).roundToInt()}°",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SankalanTokens.GoldHighlight,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                      )
+                    }
+                  }
+
+                  // Resize knob for text boxes
+                  Box(
+                    modifier =
+                      Modifier
+                        .align(Alignment.BottomEnd)
+                        .offset(x = 7.dp, y = 7.dp)
+                        .size(18.dp)
+                        .background(SankalanTokens.AntiqueGold, CircleShape)
+                        .border(1.6.dp, SankalanTokens.Walnut900, CircleShape)
+                  )
+                } else if (!isTextElement) {
+                  // Stickers, photos, shapes & tapes: NO permanent selection box.
+                  // Show subtle corner ratio handle dot when selected (for optional 1-finger ratio resize),
+                  // and draw the ratio guide box & scale pill ONLY while resizing, or angle pill ONLY while rotating.
+                  if (isLiveRotating) {
+                    val liveAngle = activeLt.rotationOverrideDeg ?: (el.rotation + activeLt.rotationDeltaDeg)
+                    Surface(
+                      shape = RoundedCornerShape(8.dp),
+                      color = SankalanTokens.Walnut900.copy(alpha = 0.88f),
+                      border = BorderStroke(1.dp, SankalanTokens.AntiqueGold),
+                      modifier = Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-24).dp),
+                    ) {
+                      Text(
+                        text = "${(((liveAngle % 360f) + 360f) % 360f).roundToInt()}°",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SankalanTokens.GoldHighlight,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                      )
+                    }
+                  }
+
+                  if (isRatioResizing) {
+                    val pct = (activeLt.scaleX * 100f).roundToInt().coerceIn(20, 450)
+                    Surface(
+                      shape = RoundedCornerShape(8.dp),
+                      color = SankalanTokens.Walnut900.copy(alpha = 0.88f),
+                      border = BorderStroke(1.dp, SankalanTokens.AntiqueGold),
+                      modifier = Modifier.align(Alignment.TopStart).offset(x = (-4).dp, y = (-24).dp),
+                    ) {
+                      Text(
+                        text = "${pct}%",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SankalanTokens.GoldHighlight,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                      )
+                    }
+                    // Active ratio corner anchor dots on the temporary resize box
+                    listOf(
+                      Alignment.TopStart to Pair((-4).dp, (-4).dp),
+                      Alignment.TopEnd to Pair(4.dp, (-4).dp),
+                      Alignment.BottomStart to Pair((-4).dp, 4.dp),
+                      Alignment.BottomEnd to Pair(4.dp, 4.dp),
+                    ).forEach { (cornerAlign, offsets) ->
+                      Box(
+                        modifier =
+                          Modifier
+                            .align(cornerAlign)
+                            .offset(x = offsets.first, y = offsets.second)
+                            .size(9.dp)
+                            .background(SankalanTokens.AntiqueGold, CircleShape)
+                            .border(1.2.dp, SankalanTokens.Walnut900, CircleShape)
+                      )
+                    }
+                  } else if (isSelected) {
+                    // Unobtrusive bottom-right dot for optional ratio-wise resize (box remains hidden until resizing)
                     Box(
                       modifier =
                         Modifier
-                          .width(1.8.dp)
-                          .height(8.dp)
-                          .background(SankalanTokens.AntiqueGold)
+                          .align(Alignment.BottomEnd)
+                          .offset(x = 5.dp, y = 5.dp)
+                          .size(13.dp)
+                          .alpha(0.76f)
+                          .background(SankalanTokens.AntiqueGold, CircleShape)
+                          .border(1.2.dp, SankalanTokens.Walnut900, CircleShape)
                     )
                   }
                 }
-
-                // Live rotation degree pill when rotating or rotated
-                val liveTransform = liveTransformProvider()
-                val liveAngle =
-                  if (liveTransform != null && liveTransform.anchorElementId == el.id) {
-                    liveTransform.rotationOverrideDeg ?: (el.rotation + liveTransform.rotationDeltaDeg)
-                  } else {
-                    el.rotation
-                  }
-                val liveRotating =
-                  showRotationAngleBadge || (liveTransform != null && liveTransform.showRotationBadge && liveTransform.anchorElementId == el.id)
-                if (liveRotating || kotlin.math.abs(liveAngle) > 0.5f) {
-                  Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = SankalanTokens.Walnut900.copy(alpha = 0.88f),
-                    border = BorderStroke(1.dp, SankalanTokens.AntiqueGold),
-                    modifier = Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-24).dp),
-                  ) {
-                    Text(
-                      text = "${(((liveAngle % 360f) + 360f) % 360f).roundToInt()}°",
-                      fontSize = 10.sp,
-                      fontWeight = FontWeight.Bold,
-                      color = SankalanTokens.GoldHighlight,
-                      modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                  }
-                }
-
-                // Enlarged visual bottom-right resize knob
-                Box(
-                  modifier =
-                    Modifier
-                      .align(Alignment.BottomEnd)
-                      .offset(x = 7.dp, y = 7.dp)
-                      .size(18.dp)
-                      .background(SankalanTokens.AntiqueGold, CircleShape)
-                      .border(1.6.dp, SankalanTokens.Walnut900, CircleShape)
-                )
               }
             }
           }
@@ -636,6 +917,11 @@ fun ParchmentPageSurface(
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawStrokePayload(payload: StrokePayload) {
   val pen = PenKind.fromId(payload.tool)
+  if (pen == PenKind.BRUSH) {
+    drawRongtuliBrushStroke(payload)
+    return
+  }
+
   val baseColor = parseHexColor(payload.colorHex, SankalanTokens.Ink)
   val alpha =
     when (pen) {
@@ -667,17 +953,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawStrokePayload(p
   val avgPressure = pts.map { it.pressure }.average().toFloat().coerceIn(0.25f, 1.35f)
   val smoothW = (payload.widthRatio * size.width * widthMultiplier * (0.65f + avgPressure * 0.55f)).coerceAtLeast(1.5f)
   if (pts.size >= 3 && pen != PenKind.MARKER) {
-    val path = Path().apply {
-      moveTo(pts[0].x * size.width, pts[0].y * size.height)
-      for (i in 1 until pts.lastIndex) {
-        val x0 = pts[i].x * size.width
-        val y0 = pts[i].y * size.height
-        val x1 = pts[i + 1].x * size.width
-        val y1 = pts[i + 1].y * size.height
-        quadraticTo(x0, y0, (x0 + x1) * 0.5f, (y0 + y1) * 0.5f)
-      }
-      lineTo(pts.last().x * size.width, pts.last().y * size.height)
-    }
+    val path = buildSmoothStrokePath(pts, size.width, size.height)
     drawPath(
       path = path,
       color = baseColor.copy(alpha = alpha),
@@ -700,6 +976,251 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawStrokePayload(p
       strokeWidth = strokeW,
       cap = if (pen == PenKind.MARKER) StrokeCap.Square else StrokeCap.Round,
     )
+  }
+}
+
+private fun buildSmoothStrokePath(
+  pts: List<StrokePoint>,
+  canvasW: Float,
+  canvasH: Float,
+  dx: Float = 0f,
+  dy: Float = 0f,
+): Path =
+  Path().apply {
+    moveTo(pts[0].x * canvasW + dx, pts[0].y * canvasH + dy)
+    if (pts.size == 2) {
+      lineTo(pts[1].x * canvasW + dx, pts[1].y * canvasH + dy)
+    } else {
+      for (i in 1 until pts.lastIndex) {
+        val x0 = pts[i].x * canvasW + dx
+        val y0 = pts[i].y * canvasH + dy
+        val x1 = pts[i + 1].x * canvasW + dx
+        val y1 = pts[i + 1].y * canvasH + dy
+        quadraticTo(x0, y0, (x0 + x1) * 0.5f, (y0 + y1) * 0.5f)
+      }
+      lineTo(pts.last().x * canvasW + dx, pts.last().y * canvasH + dy)
+    }
+  }
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawRongtuliBrushStroke(payload: StrokePayload) {
+  val pts = payload.points
+  if (pts.isEmpty()) return
+
+  val brushType = RongtuliBrushType.fromId(payload.brushType)
+  val flow = payload.opacity.coerceIn(0.20f, 1.0f)
+  val primary = parseHexColor(payload.colorHex, SankalanTokens.Ink)
+  val hasExplicitMix = !payload.secondaryColorHex.isNullOrBlank()
+  val secondary =
+    payload.secondaryColorHex?.let { parseHexColor(it, primary) }
+      ?: lerpColor(primary, Color(0xFFF6EFE2), 0.28f)
+  val tertiary = payload.tertiaryColorHex?.let { parseHexColor(it, secondary) }
+
+  val avgPressure = pts.map { it.pressure }.average().toFloat().coerceIn(0.3f, 1.35f)
+  val baseW = (payload.widthRatio * size.width * 1.45f * (0.72f + avgPressure * 0.45f)).coerceAtLeast(3.5f)
+
+  val gradientColors =
+    if (hasExplicitMix) {
+      listOfNotNull(primary, secondary, tertiary)
+    } else {
+      listOf(primary, secondary, primary)
+    }
+
+  val minX = pts.minOf { it.x } * size.width
+  val minY = pts.minOf { it.y } * size.height
+  val maxX = (pts.maxOf { it.x } * size.width).coerceAtLeast(minX + 18f)
+  val maxY = (pts.maxOf { it.y } * size.height).coerceAtLeast(minY + 18f)
+
+  fun makeBrush(alphaScale: Float): Brush =
+    Brush.linearGradient(
+      colors = gradientColors.map { it.copy(alpha = (alphaScale * flow).coerceIn(0.03f, 1f)) },
+      start = Offset(minX, minY),
+      end = Offset(maxX, maxY),
+    )
+
+  if (pts.size == 1) {
+    val c = Offset(pts[0].x * size.width, pts[0].y * size.height)
+    when (brushType) {
+      RongtuliBrushType.WATERCOLOR -> {
+        drawCircle(
+          brush =
+            Brush.radialGradient(
+              colors =
+                listOf(
+                  primary.copy(alpha = (0.48f * flow).coerceIn(0.05f, 1f)),
+                  secondary.copy(alpha = (0.28f * flow).coerceIn(0.03f, 1f)),
+                  (tertiary ?: secondary).copy(alpha = 0.04f),
+                ),
+              center = c,
+              radius = baseW * 1.35f,
+            ),
+          radius = baseW * 1.35f,
+          center = c,
+        )
+      }
+      RongtuliBrushType.SPLATTER -> {
+        drawCircle(color = primary.copy(alpha = 0.72f * flow), radius = baseW * 0.42f, center = c)
+        for (d in 0 until 6) {
+          val seed = (pts[0].x * 911f + pts[0].y * 577f + d * 43f)
+          val angle = ((seed * 1.7f) % (2.0 * PI)).toFloat()
+          val dist = baseW * (0.65f + ((seed * 0.37f) % 1.25f))
+          val dropR = (baseW * (0.12f + ((seed * 0.19f) % 0.18f))).coerceAtLeast(1.5f)
+          val dropColor = gradientColors[d % gradientColors.size]
+          drawCircle(
+            color = dropColor.copy(alpha = 0.72f * flow),
+            radius = dropR,
+            center = Offset(c.x + cos(angle) * dist, c.y + sin(angle) * dist),
+          )
+        }
+      }
+      else -> {
+        drawCircle(color = primary.copy(alpha = 0.78f * flow), radius = baseW * 0.7f, center = c)
+      }
+    }
+    return
+  }
+
+  val mainPath = buildSmoothStrokePath(pts, size.width, size.height)
+
+  when (brushType) {
+    RongtuliBrushType.WATERCOLOR -> {
+      // Layer 1: Wide wet-edge bleed halo
+      drawPath(
+        path = mainPath,
+        brush = makeBrush(0.15f),
+        style = Stroke(width = baseW * 2.45f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+      )
+      // Layer 2: Luminous mid watercolor wash
+      drawPath(
+        path = mainPath,
+        brush = makeBrush(0.28f),
+        style = Stroke(width = baseW * 1.65f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+      )
+      // Layer 3: Concentrated pigment spine
+      drawPath(
+        path = mainPath,
+        brush = makeBrush(0.45f),
+        style = Stroke(width = baseW * 0.88f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+      )
+      // Layer 4: Organic pigment blooms pooled along stroke path
+      val step = (pts.size / 7).coerceAtLeast(1)
+      for (i in pts.indices step step) {
+        val pt = pts[i]
+        val c = Offset(pt.x * size.width, pt.y * size.height)
+        val bloomColor = gradientColors[(i / step) % gradientColors.size]
+        val r = baseW * (1.15f + (i % 3) * 0.28f)
+        drawCircle(
+          brush =
+            Brush.radialGradient(
+              colors =
+                listOf(
+                  bloomColor.copy(alpha = (0.18f * flow).coerceIn(0.02f, 0.45f)),
+                  bloomColor.copy(alpha = (0.08f * flow).coerceIn(0.01f, 0.25f)),
+                  Color.Transparent,
+                ),
+              center = c,
+              radius = r,
+            ),
+          radius = r,
+          center = c,
+        )
+      }
+    }
+
+    RongtuliBrushType.ROUND_BRISTLE -> {
+      // Soft under-wash uniting the hairs
+      drawPath(
+        path = mainPath,
+        brush = makeBrush(0.36f),
+        style = Stroke(width = baseW * 1.40f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+      )
+      // Parallel brush hair tracks with individual pigment variations
+      val offsets = floatArrayOf(-0.42f, -0.20f, 0f, 0.20f, 0.42f)
+      offsets.forEachIndexed { idx, factor ->
+        val shift = factor * baseW
+        val hairPath = buildSmoothStrokePath(pts, size.width, size.height, dx = shift * 0.65f, dy = shift)
+        val hairColor = gradientColors[idx % gradientColors.size]
+        val hairAlpha = (if (idx == 2) 0.78f else 0.56f) * flow
+        val hairWidth = (baseW * (if (idx == 2) 0.36f else 0.24f)).coerceAtLeast(1.2f)
+        drawPath(
+          path = hairPath,
+          color = hairColor.copy(alpha = hairAlpha.coerceIn(0.05f, 1f)),
+          style = Stroke(width = hairWidth, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+      }
+    }
+
+    RongtuliBrushType.FLAT_GOUACHE -> {
+      // Thick opaque chisel body
+      drawPath(
+        path = mainPath,
+        brush = makeBrush(0.90f),
+        style = Stroke(width = baseW * 1.85f, cap = StrokeCap.Square, join = StrokeJoin.Bevel),
+      )
+      // Painterly impasto ridge offset slightly along top-left edge
+      val ridgePath = buildSmoothStrokePath(pts, size.width, size.height, dx = baseW * 0.20f, dy = -baseW * 0.18f)
+      drawPath(
+        path = ridgePath,
+        color = (tertiary ?: secondary).copy(alpha = (0.55f * flow).coerceIn(0.05f, 1f)),
+        style = Stroke(width = (baseW * 0.52f).coerceAtLeast(1.5f), cap = StrokeCap.Square, join = StrokeJoin.Bevel),
+      )
+    }
+
+    RongtuliBrushType.DRY_CALLIGRAPHY -> {
+      // Textured core with soft outer edge
+      drawPath(
+        path = mainPath,
+        brush = makeBrush(0.76f),
+        style = Stroke(width = baseW * 1.05f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+      )
+      // Broken dry-bristle drag streaks across paper tooth
+      val dashA = PathEffect.dashPathEffect(floatArrayOf(baseW * 1.5f, baseW * 0.65f, baseW * 0.6f, baseW * 0.9f), 0f)
+      val dashB = PathEffect.dashPathEffect(floatArrayOf(baseW * 0.85f, baseW * 0.8f, baseW * 1.9f, baseW * 0.55f), baseW * 0.7f)
+      val streaks =
+        listOf(
+          Triple(-baseW * 0.34f, baseW * 0.26f, dashA),
+          Triple(baseW * 0.32f, -baseW * 0.24f, dashB),
+          Triple(baseW * 0.14f, baseW * 0.34f, dashA),
+        )
+      streaks.forEachIndexed { idx, (dx, dy, effect) ->
+        val p = buildSmoothStrokePath(pts, size.width, size.height, dx = dx, dy = dy)
+        val c = gradientColors[(idx + 1) % gradientColors.size]
+        drawPath(
+          path = p,
+          color = c.copy(alpha = (0.64f * flow).coerceIn(0.05f, 1f)),
+          style = Stroke(width = (baseW * 0.28f).coerceAtLeast(1.2f), cap = StrokeCap.Butt, pathEffect = effect),
+        )
+      }
+    }
+
+    RongtuliBrushType.SPLATTER -> {
+      // Delicate watercolor mist ribbon underneath
+      drawPath(
+        path = mainPath,
+        brush = makeBrush(0.32f),
+        style = Stroke(width = baseW * 0.75f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+      )
+      // Deterministic organic spray droplets (zero frame flicker)
+      val stride = (pts.size / 26).coerceAtLeast(1)
+      for (i in pts.indices step stride) {
+        val pt = pts[i]
+        val cx = pt.x * size.width
+        val cy = pt.y * size.height
+        val dropsHere = 3 + (i % 3)
+        for (d in 0 until dropsHere) {
+          val seed = kotlin.math.abs(pt.x * 1397f + pt.y * 733f + i * 19f + d * 53f)
+          val angle = ((seed * 2.17f) % (2.0 * PI)).toFloat()
+          val dist = baseW * (0.35f + ((seed * 0.41f) % 2.15f))
+          val dropR = (baseW * (0.07f + ((seed * 0.23f) % 0.24f))).coerceAtLeast(1.2f)
+          val dropColor = gradientColors[(i + d) % gradientColors.size]
+          val dropAlpha = ((0.45f + ((seed * 0.13f) % 0.45f)) * flow).coerceIn(0.08f, 0.95f)
+          drawCircle(
+            color = dropColor.copy(alpha = dropAlpha),
+            radius = dropR,
+            center = Offset(cx + cos(angle) * dist, cy + sin(angle) * dist),
+          )
+        }
+      }
+    }
   }
 }
 

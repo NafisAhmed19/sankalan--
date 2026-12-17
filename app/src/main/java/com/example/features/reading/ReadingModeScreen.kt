@@ -54,6 +54,7 @@ import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.ZoomOutMap
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -244,12 +245,12 @@ fun ReadingModeScreen(
             exit = fadeOut(tween(180)),
           ) {
             Surface(
-              color = palette.shelfSurface,
-              border = BorderStroke(1.dp, palette.borderGold),
+              color = palette.shelfSurface.copy(alpha = 0.96f),
               modifier = Modifier.fillMaxWidth(),
             ) {
-              BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val isCompactHeader = maxWidth < 600.dp
+              Column(modifier = Modifier.fillMaxWidth()) {
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                  val isCompactHeader = maxWidth < 600.dp
 
                 if (isCompactHeader) {
                   Column(
@@ -505,6 +506,29 @@ fun ReadingModeScreen(
                       )
                     }
                   }
+                }
+              }
+                val progress =
+                  if (slots.size <= 1) 1f
+                  else ((currentSlotIndex + 1).toFloat() / slots.size.toFloat()).coerceIn(0f, 1f)
+                Box(
+                  modifier =
+                    Modifier
+                      .fillMaxWidth()
+                      .height(2.dp)
+                      .background(palette.borderSubtle.copy(alpha = 0.55f)),
+                ) {
+                  Box(
+                    modifier =
+                      Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(progress)
+                        .background(
+                          Brush.horizontalGradient(
+                            colors = listOf(palette.goldAccent.copy(alpha = 0.7f), SankalanTokens.GoldHighlight)
+                          )
+                        ),
+                  )
                 }
               }
             }
@@ -765,80 +789,12 @@ fun ReadingModeScreen(
                 numeralStyle = settings.numeralStyle,
                 playingVoiceElementId = playingVoiceElementId,
                 onVoiceElementClick = onVoiceClick,
+                useCurl = useCurl,
+                dragNorm = dragNorm,
+                showRestCues = zoomScale <= 1.05f && absCurl < 0.03f,
+                canFlipForward = currentSlotIndex < slots.lastIndex,
+                canFlipBackward = currentSlotIndex > 0,
               )
-
-              // Realistic Page Curl Fold Highlight + Cast Drop Shadow Overlay
-              if (useCurl && absCurl > 0.02f) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                  val curlsFromRight = dragNorm < 0f
-                  val curlX =
-                    if (curlsFromRight) size.width * (1f - absCurl * 0.55f)
-                    else size.width * (absCurl * 0.55f)
-                  val bandW = 48.dp.toPx() * (0.45f + absCurl * 0.55f)
-
-                  // Warm folded back-paper edge highlight & shadow
-                  drawRect(
-                    brush =
-                      Brush.horizontalGradient(
-                        colors =
-                          listOf(
-                            Color.Transparent,
-                            SankalanTokens.Cream.copy(alpha = 0.55f * absCurl),
-                            SankalanTokens.PaperShadow.copy(alpha = 0.72f * absCurl),
-                            Color.Black.copy(alpha = 0.30f * absCurl),
-                            Color.Transparent,
-                          ),
-                        startX = (curlX - bandW).coerceAtLeast(0f),
-                        endX = (curlX + bandW).coerceAtMost(size.width),
-                      ),
-                    topLeft = Offset(0f, 0f),
-                    size = Size(size.width, size.height),
-                  )
-                }
-              }
-            }
-
-            // Visual Corner Dog-Ear & Left-Edge Curl Cues when unzoomed and at rest
-            if (zoomScale <= 1.05f && absCurl < 0.03f) {
-              Canvas(modifier = Modifier.fillMaxSize()) {
-                val cornerSize = 26.dp.toPx()
-                if (currentSlotIndex < slots.lastIndex) {
-                  val brShadow =
-                    Path().apply {
-                      moveTo(size.width - cornerSize - 4.dp.toPx(), size.height)
-                      lineTo(size.width, size.height - cornerSize - 4.dp.toPx())
-                      lineTo(size.width, size.height)
-                      close()
-                    }
-                  drawPath(brShadow, color = Color.Black.copy(alpha = 0.22f))
-                  val brFold =
-                    Path().apply {
-                      moveTo(size.width - cornerSize, size.height)
-                      lineTo(size.width - cornerSize * 0.24f, size.height - cornerSize * 0.24f)
-                      lineTo(size.width, size.height - cornerSize)
-                      close()
-                    }
-                  drawPath(brFold, color = SankalanTokens.AntiqueGold.copy(alpha = 0.85f))
-                }
-                if (currentSlotIndex > 0) {
-                  val blShadow =
-                    Path().apply {
-                      moveTo(0f, size.height - cornerSize - 4.dp.toPx())
-                      lineTo(cornerSize + 4.dp.toPx(), size.height)
-                      lineTo(0f, size.height)
-                      close()
-                    }
-                  drawPath(blShadow, color = Color.Black.copy(alpha = 0.18f))
-                  val blFold =
-                    Path().apply {
-                      moveTo(0f, size.height - cornerSize)
-                      lineTo(cornerSize * 0.24f, size.height - cornerSize * 0.24f)
-                      lineTo(cornerSize, size.height)
-                      close()
-                    }
-                  drawPath(blFold, color = SankalanTokens.AntiqueGold.copy(alpha = 0.72f))
-                }
-              }
             }
 
             // Floating Fullscreen Exit + Zoom Reset Chips
@@ -894,69 +850,80 @@ fun ReadingModeScreen(
             enter = fadeIn(tween(180)),
             exit = fadeOut(tween(180)),
           ) {
-            Column(
-              modifier =
-                Modifier
-                  .fillMaxWidth()
-                  .widthIn(max = 980.dp)
-                  .padding(horizontal = SankalanSpacing.md)
-                  .padding(top = SankalanSpacing.xs, bottom = SankalanSpacing.sm),
-              verticalArrangement = Arrangement.spacedBy(4.dp),
+            Surface(
+              color = palette.shelfSurface.copy(alpha = 0.94f),
+              modifier = Modifier.fillMaxWidth(),
             ) {
-              Text(
-                text = strings.tapToToggleHudHint,
-                style = MaterialTheme.typography.labelSmall,
-                color = palette.textSecondary,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+              Column(
                 modifier = Modifier.fillMaxWidth(),
-              )
-
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(SankalanSpacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalAlignment = Alignment.CenterHorizontally,
               ) {
-                OutlinedButton(
-                  onClick = { goToSlot(currentSlotIndex - 1) },
-                  enabled = currentSlotIndex > 0,
-                  border = BorderStroke(1.dp, palette.borderGold),
-                  shape = MaterialTheme.shapes.small,
-                  contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                  modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("reading_prev_button"),
+                HorizontalDivider(color = palette.borderGold.copy(alpha = 0.4f), thickness = 1.dp)
+                Column(
+                  modifier =
+                    Modifier
+                      .fillMaxWidth()
+                      .widthIn(max = 980.dp)
+                      .padding(horizontal = SankalanSpacing.md)
+                      .padding(top = SankalanSpacing.xs, bottom = SankalanSpacing.sm),
+                  verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                  Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
-                  Spacer(modifier = Modifier.width(4.dp))
-                  Text(text = strings.prevPageLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                  Text(
+                    text = strings.tapToToggleHudHint,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textSecondary,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth(),
+                  )
 
-                OutlinedButton(
-                  onClick = { goToSlot(0) },
-                  enabled = currentSlotIndex != 0,
-                  border = BorderStroke(1.dp, palette.borderSubtle),
-                  shape = MaterialTheme.shapes.small,
-                  contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                  modifier = Modifier.minimumInteractiveComponentSize().testTag("reading_cover_button"),
-                ) {
-                  Text(text = strings.coverLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(SankalanSpacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    OutlinedButton(
+                      onClick = { goToSlot(currentSlotIndex - 1) },
+                      enabled = currentSlotIndex > 0,
+                      border = BorderStroke(1.dp, palette.borderGold),
+                      shape = MaterialTheme.shapes.small,
+                      contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                      modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("reading_prev_button"),
+                    ) {
+                      Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
+                      Spacer(modifier = Modifier.width(4.dp))
+                      Text(text = strings.prevPageLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
 
-                Button(
-                  onClick = { goToSlot(currentSlotIndex + 1) },
-                  enabled = currentSlotIndex < slots.lastIndex,
-                  colors =
-                    ButtonDefaults.buttonColors(
-                      containerColor = palette.goldAccent,
-                      contentColor = SankalanTokens.Walnut900,
-                    ),
-                  shape = MaterialTheme.shapes.small,
-                  contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                  modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("reading_next_button"),
-                ) {
-                  Text(text = strings.nextPageLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                  Spacer(modifier = Modifier.width(4.dp))
-                  Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
+                    OutlinedButton(
+                      onClick = { goToSlot(0) },
+                      enabled = currentSlotIndex != 0,
+                      border = BorderStroke(1.dp, palette.borderSubtle),
+                      shape = MaterialTheme.shapes.small,
+                      contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                      modifier = Modifier.minimumInteractiveComponentSize().testTag("reading_cover_button"),
+                    ) {
+                      Text(text = strings.coverLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+
+                    Button(
+                      onClick = { goToSlot(currentSlotIndex + 1) },
+                      enabled = currentSlotIndex < slots.lastIndex,
+                      colors =
+                        ButtonDefaults.buttonColors(
+                          containerColor = palette.goldAccent,
+                          contentColor = SankalanTokens.Walnut900,
+                        ),
+                      shape = MaterialTheme.shapes.small,
+                      contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                      modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("reading_next_button"),
+                    ) {
+                      Text(text = strings.nextPageLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                      Spacer(modifier = Modifier.width(4.dp))
+                      Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
+                    }
+                  }
                 }
               }
             }
@@ -973,6 +940,11 @@ private fun SlotContentRenderer(
   numeralStyle: NumeralStyle,
   playingVoiceElementId: String?,
   onVoiceElementClick: (com.example.core.model.CanvasElement) -> Unit,
+  useCurl: Boolean = false,
+  dragNorm: Float = 0f,
+  showRestCues: Boolean = false,
+  canFlipForward: Boolean = false,
+  canFlipBackward: Boolean = false,
 ) {
   when (slot) {
     is ReadingSlot.FrontCover -> {
@@ -981,13 +953,24 @@ private fun SlotContentRenderer(
         contentAlignment = Alignment.Center,
       ) {
         val fitByHeight = maxHeight > 0.dp && (maxWidth / maxHeight) > 0.72f
-        BookCoverArt(
-          diary = slot.diary,
-          pageCount = slot.totalPages,
-          numeralStyle = numeralStyle,
-          isBack = false,
-          modifier = Modifier.aspectRatio(0.72f, matchHeightConstraintsFirst = fitByHeight),
-        )
+        Box(modifier = Modifier.aspectRatio(0.72f, matchHeightConstraintsFirst = fitByHeight)) {
+          BookCoverArt(
+            diary = slot.diary,
+            pageCount = slot.totalPages,
+            numeralStyle = numeralStyle,
+            isBack = false,
+            modifier = Modifier.fillMaxSize(),
+          )
+          ReadingPageCurlOverlay(
+            useCurl = useCurl,
+            dragNorm = dragNorm,
+            showRestCues = showRestCues,
+            canFlipForward = canFlipForward,
+            canFlipBackward = canFlipBackward,
+            cornerShape = RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp, topEnd = 12.dp, bottomEnd = 12.dp),
+            modifier = Modifier.matchParentSize(),
+          )
+        }
       }
     }
     is ReadingSlot.BackCover -> {
@@ -996,132 +979,273 @@ private fun SlotContentRenderer(
         contentAlignment = Alignment.Center,
       ) {
         val fitByHeight = maxHeight > 0.dp && (maxWidth / maxHeight) > 0.72f
-        BookCoverArt(
-          diary = slot.diary,
-          pageCount = slot.totalPages,
-          numeralStyle = numeralStyle,
-          isBack = true,
-          modifier = Modifier.aspectRatio(0.72f, matchHeightConstraintsFirst = fitByHeight),
-        )
+        Box(modifier = Modifier.aspectRatio(0.72f, matchHeightConstraintsFirst = fitByHeight)) {
+          BookCoverArt(
+            diary = slot.diary,
+            pageCount = slot.totalPages,
+            numeralStyle = numeralStyle,
+            isBack = true,
+            modifier = Modifier.fillMaxSize(),
+          )
+          ReadingPageCurlOverlay(
+            useCurl = useCurl,
+            dragNorm = dragNorm,
+            showRestCues = showRestCues,
+            canFlipForward = canFlipForward,
+            canFlipBackward = canFlipBackward,
+            cornerShape = RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp, topEnd = 12.dp, bottomEnd = 12.dp),
+            modifier = Modifier.matchParentSize(),
+          )
+        }
       }
     }
     is ReadingSlot.SinglePage -> {
-      Box(modifier = Modifier.fillMaxSize().widthIn(max = 560.dp), contentAlignment = Alignment.Center) {
-        // Underlying stacked parchment sheets peeking slightly beneath active page
-        Box(
-          modifier =
-            Modifier
-              .fillMaxSize()
-              .padding(start = 2.dp, top = 4.dp, end = 4.dp, bottom = 2.dp)
-              .shadow(10.dp, RoundedCornerShape(10.dp))
-              .clip(RoundedCornerShape(10.dp))
-              .background(SankalanTokens.PaperShadow)
-        )
-        Box(modifier = Modifier.fillMaxSize().padding(end = 5.dp, bottom = 4.dp)) {
+      BoxWithConstraints(
+        modifier = Modifier.fillMaxSize().widthIn(max = 560.dp).padding(end = 6.dp, bottom = 6.dp),
+        contentAlignment = Alignment.Center,
+      ) {
+        val fitByHeight = maxHeight > 0.dp && (maxWidth / maxHeight) > 0.72f
+        Box(modifier = Modifier.aspectRatio(0.72f, matchHeightConstraintsFirst = fitByHeight)) {
+          // Underlying stacked parchment sheets strictly matching the exact 0.72f page bounds
+          Box(
+            modifier =
+              Modifier
+                .matchParentSize()
+                .graphicsLayer {
+                  translationX = 5.dp.toPx()
+                  translationY = 5.dp.toPx()
+                }
+                .shadow(10.dp, RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFFD6C4A6))
+                .border(0.8.dp, SankalanTokens.Leather.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+          )
+          Box(
+            modifier =
+              Modifier
+                .matchParentSize()
+                .graphicsLayer {
+                  translationX = 2.5.dp.toPx()
+                  translationY = 2.5.dp.toPx()
+                }
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFFE7DAC2))
+                .border(0.8.dp, SankalanTokens.Leather.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+          )
           ParchmentPageSurface(
             page = slot.page,
             numeralStyle = numeralStyle,
             playingVoiceElementId = playingVoiceElementId,
             onVoiceElementClick = onVoiceElementClick,
+            modifier = Modifier.fillMaxSize(),
+          )
+          ReadingPageCurlOverlay(
+            useCurl = useCurl,
+            dragNorm = dragNorm,
+            showRestCues = showRestCues,
+            canFlipForward = canFlipForward,
+            canFlipBackward = canFlipBackward,
+            cornerShape = RoundedCornerShape(10.dp),
+            modifier = Modifier.matchParentSize(),
           )
         }
       }
     }
     is ReadingSlot.SpreadPages -> {
-      Box(
-        modifier =
-          Modifier
-            .fillMaxSize()
-            .shadow(12.dp, RoundedCornerShape(14.dp))
-            .clip(RoundedCornerShape(14.dp))
-            .background(
-              Brush.verticalGradient(
-                colors = listOf(SankalanTokens.Walnut700, SankalanTokens.Walnut900)
-              )
-            )
-            .border(1.5.dp, SankalanTokens.AntiqueGold.copy(alpha = 0.72f), RoundedCornerShape(14.dp))
-            .padding(horizontal = 8.dp, vertical = 7.dp),
+      BoxWithConstraints(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
       ) {
-        Row(
-          modifier = Modifier.fillMaxSize(),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          // Left fore-edge stacked page layers
-          ReaderForeEdgeStack(isLeft = true)
-
-          Box(
-            modifier =
-              Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp)),
-            contentAlignment = Alignment.Center,
-          ) {
-            ParchmentPageSurface(
-              page = slot.leftPage,
-              numeralStyle = numeralStyle,
-              playingVoiceElementId = playingVoiceElementId,
-              onVoiceElementClick = onVoiceElementClick,
-            )
-          }
-
-          // Realistic 3D Center Book Spine Valley + Gold Stitched Binding Cord
-          Box(
-            modifier =
-              Modifier
-                .width(12.dp)
-                .fillMaxHeight()
-                .background(
-                  Brush.horizontalGradient(
-                    colors =
-                      listOf(
-                        SankalanTokens.PaperShadow.copy(alpha = 0.85f),
-                        Color(0xFF4A372B),
-                        Color(0xFF281B14),
-                        Color(0xFF4A372B),
-                        SankalanTokens.PaperShadow.copy(alpha = 0.85f),
-                      )
-                  )
-                ),
-          ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-              val cx = size.width * 0.5f
-              var y = 16.dp.toPx()
-              val step = 20.dp.toPx()
-              while (y < size.height - 16.dp.toPx()) {
-                drawLine(
-                  color = SankalanTokens.GoldHighlight.copy(alpha = 0.78f),
-                  start = Offset(cx, y),
-                  end = Offset(cx, y + 7.dp.toPx()),
-                  strokeWidth = 1.4.dp.toPx(),
+        val fitByHeight = maxHeight > 0.dp && (maxWidth / maxHeight) > 1.48f
+        Box(
+          modifier =
+            Modifier
+              .aspectRatio(1.48f, matchHeightConstraintsFirst = fitByHeight)
+              .shadow(12.dp, RoundedCornerShape(14.dp))
+              .clip(RoundedCornerShape(14.dp))
+              .background(
+                Brush.verticalGradient(
+                  colors = listOf(SankalanTokens.Walnut700, SankalanTokens.Walnut900)
                 )
-                y += step
+              )
+              .border(1.5.dp, SankalanTokens.AntiqueGold.copy(alpha = 0.72f), RoundedCornerShape(14.dp))
+              .padding(horizontal = 8.dp, vertical = 7.dp),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            // Left fore-edge stacked page layers
+            ReaderForeEdgeStack(isLeft = true)
+
+            Box(
+              modifier =
+                Modifier
+                  .weight(1f)
+                  .fillMaxHeight()
+                  .clip(RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp)),
+              contentAlignment = Alignment.Center,
+            ) {
+              ParchmentPageSurface(
+                page = slot.leftPage,
+                numeralStyle = numeralStyle,
+                playingVoiceElementId = playingVoiceElementId,
+                onVoiceElementClick = onVoiceElementClick,
+              )
+            }
+
+            // Realistic 3D Center Book Spine Valley + Gold Stitched Binding Cord
+            Box(
+              modifier =
+                Modifier
+                  .width(12.dp)
+                  .fillMaxHeight()
+                  .background(
+                    Brush.horizontalGradient(
+                      colors =
+                        listOf(
+                          SankalanTokens.PaperShadow.copy(alpha = 0.85f),
+                          Color(0xFF4A372B),
+                          Color(0xFF281B14),
+                          Color(0xFF4A372B),
+                          SankalanTokens.PaperShadow.copy(alpha = 0.85f),
+                        )
+                    )
+                  ),
+            ) {
+              Canvas(modifier = Modifier.fillMaxSize()) {
+                val cx = size.width * 0.5f
+                var y = 16.dp.toPx()
+                val step = 20.dp.toPx()
+                while (y < size.height - 16.dp.toPx()) {
+                  drawLine(
+                    color = SankalanTokens.GoldHighlight.copy(alpha = 0.78f),
+                    start = Offset(cx, y),
+                    end = Offset(cx, y + 7.dp.toPx()),
+                    strokeWidth = 1.4.dp.toPx(),
+                  )
+                  y += step
+                }
               }
             }
+
+            Box(
+              modifier =
+                Modifier
+                  .weight(1f)
+                  .fillMaxHeight()
+                  .clip(RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp)),
+              contentAlignment = Alignment.Center,
+            ) {
+              ParchmentPageSurface(
+                page = slot.rightPage,
+                numeralStyle = numeralStyle,
+                playingVoiceElementId = playingVoiceElementId,
+                onVoiceElementClick = onVoiceElementClick,
+              )
+            }
+
+            // Right fore-edge stacked page layers
+            ReaderForeEdgeStack(isLeft = false)
           }
 
-          Box(
-            modifier =
-              Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp)),
-            contentAlignment = Alignment.Center,
-          ) {
-            ParchmentPageSurface(
-              page = slot.rightPage,
-              numeralStyle = numeralStyle,
-              playingVoiceElementId = playingVoiceElementId,
-              onVoiceElementClick = onVoiceElementClick,
-            )
-          }
-
-          // Right fore-edge stacked page layers
-          ReaderForeEdgeStack(isLeft = false)
+          ReadingPageCurlOverlay(
+            useCurl = useCurl,
+            dragNorm = dragNorm,
+            showRestCues = showRestCues,
+            canFlipForward = canFlipForward,
+            canFlipBackward = canFlipBackward,
+            cornerShape = RoundedCornerShape(10.dp),
+            modifier = Modifier.matchParentSize(),
+          )
         }
       }
     }
     null -> Unit
+  }
+}
+
+@Composable
+private fun ReadingPageCurlOverlay(
+  useCurl: Boolean,
+  dragNorm: Float,
+  showRestCues: Boolean,
+  canFlipForward: Boolean,
+  canFlipBackward: Boolean,
+  cornerShape: RoundedCornerShape,
+  modifier: Modifier = Modifier,
+) {
+  val absCurl = abs(dragNorm).coerceIn(0f, 1f)
+  Box(modifier = modifier.clip(cornerShape)) {
+    if (useCurl && absCurl > 0.02f) {
+      Canvas(modifier = Modifier.fillMaxSize()) {
+        val curlsFromRight = dragNorm < 0f
+        val curlX =
+          if (curlsFromRight) size.width * (1f - absCurl * 0.55f)
+          else size.width * (absCurl * 0.55f)
+        val bandW = 48.dp.toPx() * (0.45f + absCurl * 0.55f)
+
+        drawRect(
+          brush =
+            Brush.horizontalGradient(
+              colors =
+                listOf(
+                  Color.Transparent,
+                  SankalanTokens.Cream.copy(alpha = 0.55f * absCurl),
+                  SankalanTokens.PaperShadow.copy(alpha = 0.72f * absCurl),
+                  Color.Black.copy(alpha = 0.30f * absCurl),
+                  Color.Transparent,
+                ),
+              startX = (curlX - bandW).coerceAtLeast(0f),
+              endX = (curlX + bandW).coerceAtMost(size.width),
+            ),
+          topLeft = Offset.Zero,
+          size = size,
+        )
+      }
+    }
+
+    if (showRestCues) {
+      Canvas(modifier = Modifier.fillMaxSize()) {
+        val cornerSize = 22.dp.toPx()
+        if (canFlipForward) {
+          val brShadow =
+            Path().apply {
+              moveTo(size.width - cornerSize - 3.dp.toPx(), size.height)
+              lineTo(size.width, size.height - cornerSize - 3.dp.toPx())
+              lineTo(size.width, size.height)
+              close()
+            }
+          drawPath(brShadow, color = Color.Black.copy(alpha = 0.22f))
+          val brFold =
+            Path().apply {
+              moveTo(size.width - cornerSize, size.height)
+              lineTo(size.width - cornerSize * 0.24f, size.height - cornerSize * 0.24f)
+              lineTo(size.width, size.height - cornerSize)
+              close()
+            }
+          drawPath(brFold, color = SankalanTokens.AntiqueGold.copy(alpha = 0.88f))
+        }
+        if (canFlipBackward) {
+          val blShadow =
+            Path().apply {
+              moveTo(0f, size.height - cornerSize - 3.dp.toPx())
+              lineTo(cornerSize + 3.dp.toPx(), size.height)
+              lineTo(0f, size.height)
+              close()
+            }
+          drawPath(blShadow, color = Color.Black.copy(alpha = 0.18f))
+          val blFold =
+            Path().apply {
+              moveTo(0f, size.height - cornerSize)
+              lineTo(cornerSize * 0.24f, size.height - cornerSize * 0.24f)
+              lineTo(cornerSize, size.height)
+              close()
+            }
+          drawPath(blFold, color = SankalanTokens.AntiqueGold.copy(alpha = 0.74f))
+        }
+      }
+    }
   }
 }
 
