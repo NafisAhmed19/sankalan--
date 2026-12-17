@@ -260,12 +260,12 @@ class ExportBackupAndUpdateTest {
     assertTrue(template.contains("https://github.com/octo/sankalan/releases/latest/download/sankalan-t.apk"))
 
     assertEquals(
-      "https://github.com/NafisAhmed19/sankalan-releases/releases/latest/download/version.json",
-      AppUpdateChecker.resolveManifestUrl("https://github.com/NafisAhmed19/sankalan-releases"),
+      "https://github.com/NafisAhmed19/sankalan-releases-/releases/latest/download/version.json",
+      AppUpdateChecker.resolveManifestUrl("https://github.com/NafisAhmed19/sankalan-releases-"),
     )
     assertEquals(
-      "https://github.com/NafisAhmed19/sankalan-releases/releases/latest",
-      AppUpdateChecker.resolveFixedReleaseUrl("NafisAhmed19/sankalan-releases"),
+      "https://github.com/NafisAhmed19/sankalan-releases-/releases/latest",
+      AppUpdateChecker.resolveFixedReleaseUrl("NafisAhmed19/sankalan-releases-"),
     )
     assertEquals(
       "https://github.com/NafisAhmed19/sankalan--/releases/latest/download/version.json",
@@ -276,7 +276,7 @@ class ExportBackupAndUpdateTest {
       AppUpdateChecker.resolveFixedReleaseUrl("NafisAhmed19/sankalan--"),
     )
     assertEquals(
-      "https://github.com/NafisAhmed19/sankalan-releases/releases/latest",
+      "https://github.com/NafisAhmed19/sankalan-releases-/releases/latest",
       AppUpdateChecker.resolveFixedReleaseUrl(""),
     )
 
@@ -294,7 +294,7 @@ class ExportBackupAndUpdateTest {
       """.trimIndent()
     assertTrue(AppUpdateChecker.parseUpdateManifest(httpDownloadJson, 1, "1.0") is UpdateCheckResult.Failed)
     assertEquals(
-      "https://github.com/NafisAhmed19/sankalan-releases/releases/latest/download/version.json",
+      "https://github.com/NafisAhmed19/sankalan-releases-/releases/latest/download/version.json",
       AppUpdateChecker.resolveManifestUrl("http://github.com/evil/repo"),
     )
   }
@@ -514,7 +514,7 @@ class ExportBackupAndUpdateTest {
   fun `stage 3 update channel pinning enforces official repo fallback and github host verification`() {
     assertTrue(AppUpdateChecker.isOfficialRepo("NafisAhmed19/sankalan--"))
     assertTrue(AppUpdateChecker.isOfficialRepo("https://github.com/NafisAhmed19/sankalan--"))
-    assertTrue(AppUpdateChecker.isOfficialRepo("NafisAhmed19/sankalan-releases"))
+    assertTrue(AppUpdateChecker.isOfficialRepo("NafisAhmed19/sankalan-releases-"))
     assertFalse(AppUpdateChecker.isOfficialRepo("evil-org/sankalan-clone"))
     assertFalse(AppUpdateChecker.isOfficialRepo("https://custom.example.org/version.json"))
 
@@ -692,13 +692,14 @@ class ExportBackupAndUpdateTest {
 
   @Test
   fun `settings repository migrates legacy update repos seamlessly to public releases repo`() {
-    assertEquals("NafisAhmed19/sankalan-releases", AppUpdateChecker.TRUSTED_DEFAULT_REPO)
-    assertEquals("NafisAhmed19/sankalan-releases", com.example.core.data.SettingsRepository.normalizeUpdateRepo(null))
-    assertEquals("NafisAhmed19/sankalan-releases", com.example.core.data.SettingsRepository.normalizeUpdateRepo("   "))
-    assertEquals("NafisAhmed19/sankalan-releases", com.example.core.data.SettingsRepository.normalizeUpdateRepo("nrstech-dev/sankalan-releases"))
-    assertEquals("NafisAhmed19/sankalan-releases", com.example.core.data.SettingsRepository.normalizeUpdateRepo("NafisAhmed19/sankalan--"))
-    assertEquals("NafisAhmed19/sankalan-releases", com.example.core.data.SettingsRepository.normalizeUpdateRepo("nafisahmed19/sankalan--"))
-    assertEquals("NafisAhmed19/sankalan-releases", com.example.core.data.SettingsRepository.normalizeUpdateRepo("https://github.com/NafisAhmed19/sankalan--"))
+    assertEquals("NafisAhmed19/sankalan-releases-", AppUpdateChecker.TRUSTED_DEFAULT_REPO)
+    assertEquals("NafisAhmed19/sankalan-releases-", com.example.core.data.SettingsRepository.normalizeUpdateRepo(null))
+    assertEquals("NafisAhmed19/sankalan-releases-", com.example.core.data.SettingsRepository.normalizeUpdateRepo("   "))
+    assertEquals("NafisAhmed19/sankalan-releases-", com.example.core.data.SettingsRepository.normalizeUpdateRepo("nrstech-dev/sankalan-releases"))
+    assertEquals("NafisAhmed19/sankalan-releases-", com.example.core.data.SettingsRepository.normalizeUpdateRepo("NafisAhmed19/sankalan--"))
+    assertEquals("NafisAhmed19/sankalan-releases-", com.example.core.data.SettingsRepository.normalizeUpdateRepo("nafisahmed19/sankalan--"))
+    assertEquals("NafisAhmed19/sankalan-releases-", com.example.core.data.SettingsRepository.normalizeUpdateRepo("https://github.com/NafisAhmed19/sankalan--"))
+    assertEquals("NafisAhmed19/sankalan-releases-", com.example.core.data.SettingsRepository.normalizeUpdateRepo("NafisAhmed19/sankalan-releases"))
     assertEquals("octo/sankalan", com.example.core.data.SettingsRepository.normalizeUpdateRepo("octo/sankalan"))
     assertEquals("https://custom.example.org/version.json", com.example.core.data.SettingsRepository.normalizeUpdateRepo("https://custom.example.org/version.json"))
   }

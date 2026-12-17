@@ -115,8 +115,8 @@ object AppUpdateChecker {
   private val moshi = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()
   private val adapter = moshi.adapter(UpdateReleaseManifest::class.java)
 
-  const val TRUSTED_DEFAULT_REPO = "NafisAhmed19/sankalan-releases"
-  val OFFICIAL_REPOS = setOf("NafisAhmed19/sankalan-releases", "NafisAhmed19/sankalan--")
+  const val TRUSTED_DEFAULT_REPO = "NafisAhmed19/sankalan-releases-"
+  val OFFICIAL_REPOS = setOf("NafisAhmed19/sankalan-releases-", "NafisAhmed19/sankalan--")
   val TRUSTED_GITHUB_HOSTS =
     setOf(
       "github.com",

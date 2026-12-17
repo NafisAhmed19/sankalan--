@@ -24,7 +24,7 @@ private val Context.settingsDataStore: DataStore<Preferences> by
 class SettingsRepository(private val context: Context) {
 
   companion object {
-    const val DEFAULT_UPDATE_REPO = "NafisAhmed19/sankalan-releases"
+    const val DEFAULT_UPDATE_REPO = "NafisAhmed19/sankalan-releases-"
 
     internal fun normalizeUpdateRepo(raw: String?): String {
       val trimmed = raw?.trim().orEmpty()
@@ -38,7 +38,8 @@ class SettingsRepository(private val context: Context) {
       return if (
         normalizedSlug.equals("nrstech-dev/sankalan-releases", ignoreCase = true) ||
           normalizedSlug.equals("NafisAhmed19/sankalan--", ignoreCase = true) ||
-          normalizedSlug.equals("NafisAhmed19/sankalan-releases", ignoreCase = true)
+          normalizedSlug.equals("NafisAhmed19/sankalan-releases", ignoreCase = true) ||
+          normalizedSlug.equals("NafisAhmed19/sankalan-releases-", ignoreCase = true)
       ) {
         DEFAULT_UPDATE_REPO
       } else {
