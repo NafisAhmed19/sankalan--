@@ -166,6 +166,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch { settingsRepository.setDrivePromptNotifiedOnce(true) }
   }
 
+  fun markLastSeenVersionCode(versionCode: Int) {
+    viewModelScope.launch { settingsRepository.setLastSeenVersionCode(versionCode) }
+  }
+
   fun unlockAppSession() {
     _isAppSessionUnlocked.value = true
   }

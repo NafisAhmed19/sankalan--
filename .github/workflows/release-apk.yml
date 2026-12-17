@@ -4,15 +4,54 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag (খালি রাখলে অটো version.json অনুযায়ী v1.0 নেবে)"
+        description: "Release tag (খালি রাখলে অটো versionName অনুযায়ী vX.Y.Z নেবে)"
         required: false
         default: ""
+  push:
+    branches: [ main, master ]
 
 permissions:
   contents: write
 
 jobs:
+  release-gate:
+    runs-on: ubuntu-latest
+    outputs:
+      should_release: ${{ steps.gate.outputs.should_release }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Check if release is needed
+        id: gate
+        env:
+          RELEASE_REPO_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
+          INPUT_TAG: ${{ github.event.inputs.release_tag }}
+        run: |
+          VER_NAME=$(grep -m1 'versionName =' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/' | tr -d '\r')
+          CLEAN_TAG=$(echo "${INPUT_TAG}" | xargs)
+          TAG="${CLEAN_TAG:-v${VER_NAME}}"
+          PUBLIC_RELEASE_REPO="NafisAhmed19/sankalan-releases"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -z "$RELEASE_REPO_TOKEN" ]; then
+            echo "::notice::RELEASE_REPO_TOKEN is not set yet — skipping auto-release on push. Add RELEASE_REPO_TOKEN in repo Secrets, then run workflow manually once."
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if GH_TOKEN="$RELEASE_REPO_TOKEN" gh release view "$TAG" --repo "$PUBLIC_RELEASE_REPO" >/dev/null 2>&1; then
+            echo "::notice::Release $TAG already exists on $PUBLIC_RELEASE_REPO — skipping duplicate release on push. Bump versionCode/versionName to auto-release a new update."
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Release $TAG is new for $PUBLIC_RELEASE_REPO — triggering automatic build & release."
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build-and-release:
+    needs: release-gate
+    if: ${{ needs.release-gate.outputs.should_release == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -82,6 +121,7 @@ jobs:
       - name: Package APK & version.json
         env:
           MANIFEST_EC_PRIVATE_KEY_PEM: ${{ secrets.MANIFEST_EC_PRIVATE_KEY_PEM }}
+          RELEASE_REPO_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
         run: |
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk dist/sankalan-t.apk
@@ -89,7 +129,14 @@ jobs:
           VER_NAME=$(grep -m1 'versionName =' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/' | tr -d '\r')
           APK_SHA256=$(sha256sum dist/sankalan-t.apk | awk '{print $1}' | tr '[:upper:]' '[:lower:]')
           CERT_SHA256=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -m1 "SHA256:" | sed 's/.*SHA256:[[:space:]]*//' | tr -d ':\r ' | tr '[:upper:]' '[:lower:]')
-          DL_URL="https://github.com/${{ github.repository }}/releases/latest/download/sankalan-t.apk"
+          PUBLIC_RELEASE_REPO="NafisAhmed19/sankalan-releases"
+          if [ -n "$RELEASE_REPO_TOKEN" ]; then
+            TARGET_RELEASE_REPO="$PUBLIC_RELEASE_REPO"
+          else
+            echo "::warning::RELEASE_REPO_TOKEN secret is not set — falling back to ${{ github.repository }}. Add RELEASE_REPO_TOKEN to publish to $PUBLIC_RELEASE_REPO."
+            TARGET_RELEASE_REPO="${{ github.repository }}"
+          fi
+          DL_URL="https://github.com/${TARGET_RELEASE_REPO}/releases/latest/download/sankalan-t.apk"
           MANIFEST_SIG=""
           if [ -n "$MANIFEST_EC_PRIVATE_KEY_PEM" ]; then
             printf '%s' "$MANIFEST_EC_PRIVATE_KEY_PEM" > /tmp/manifest_ec.pem
@@ -111,16 +158,53 @@ jobs:
           }
           EOF
           echo "VER_NAME=${VER_NAME}" >> "$GITHUB_ENV"
+          echo "TARGET_RELEASE_REPO=${TARGET_RELEASE_REPO}" >> "$GITHUB_ENV"
 
-      - name: Publish Release
+      - name: Publish Release to Public Distribution Repo
+        env:
+          RELEASE_REPO_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ github.event.inputs.release_tag }}
+        run: |
+          if [ -n "$RELEASE_REPO_TOKEN" ]; then
+            export GH_TOKEN="$RELEASE_REPO_TOKEN"
+          else
+            export GH_TOKEN="$GITHUB_TOKEN"
+          fi
+          CLEAN_TAG=$(echo "${INPUT_TAG}" | xargs)
+          TAG="${CLEAN_TAG:-v${VER_NAME}}"
+          BRANCH_COUNT=$(gh api "repos/${TARGET_RELEASE_REPO}/branches" --jq 'length' 2>/dev/null || echo "0")
+          if [ "$BRANCH_COUNT" = "0" ]; then
+            echo "Initializing empty release repository ${TARGET_RELEASE_REPO} with README.md..."
+            README_B64=$(printf '# সংকলন-ৎ | Sankalan-t Releases\n\n**আপনার জীবনের স্মৃতির সাথে** · *With the Memories of Your Life*\nOfficial Android APK distribution channel by **NRST.tech**.\n\n- **Latest Release Page:** https://github.com/%s/releases/latest\n- **Direct APK Download:** https://github.com/%s/releases/latest/download/sankalan-t.apk\n\n> Existing users update in-place without uninstalling or losing any diary data.\n' "${TARGET_RELEASE_REPO}" "${TARGET_RELEASE_REPO}" | base64 -w0)
+            gh api -X PUT "repos/${TARGET_RELEASE_REPO}/contents/README.md" \
+              -f message="chore: initialize public releases repository" \
+              -f content="$README_B64" >/dev/null
+          fi
+          TARGET_BRANCH=$(gh api "repos/${TARGET_RELEASE_REPO}" --jq '.default_branch // "main"')
+          if gh release view "$TAG" --repo "$TARGET_RELEASE_REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/sankalan-t.apk dist/version.json --repo "$TARGET_RELEASE_REPO" --clobber
+          else
+            gh release create "$TAG" dist/sankalan-t.apk dist/version.json \
+              --repo "$TARGET_RELEASE_REPO" \
+              --target "$TARGET_BRANCH" \
+              --title "সংকলন-ৎ | Sankalan-t $TAG" \
+              --notes "Official release of Sankalan-t ($TAG)."
+          fi
+
+      - name: Mirror Bridge Release on Source Repo (Only While Public)
+        if: ${{ github.event.repository.private == false && env.TARGET_RELEASE_REPO != github.repository }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           INPUT_TAG: ${{ github.event.inputs.release_tag }}
         run: |
           CLEAN_TAG=$(echo "${INPUT_TAG}" | xargs)
           TAG="${CLEAN_TAG:-v${VER_NAME}}"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/sankalan-t.apk dist/version.json --clobber
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/sankalan-t.apk dist/version.json --repo "${{ github.repository }}" --clobber
           else
-            gh release create "$TAG" dist/sankalan-t.apk dist/version.json --title "সংকলন-ৎ | Sankalan-t $TAG" --notes "Official release of Sankalan-t."
+            gh release create "$TAG" dist/sankalan-t.apk dist/version.json \
+              --repo "${{ github.repository }}" \
+              --title "সংকলন-ৎ | Sankalan-t $TAG" \
+              --notes "Bridge release transitioning auto-updates to ${TARGET_RELEASE_REPO}."
           fi

@@ -273,7 +273,22 @@ fun HomeScreen(
                     cornerRadius = CornerRadius(16.dp.toPx()),
                     style = Stroke(width = 1.dp.toPx()),
                   )
-                  // Subtle Bengali Alpona corner arcs
+                  // Subtle top specular wood/brass bevel along header edge
+                  drawLine(
+                    brush =
+                      Brush.horizontalGradient(
+                        colors =
+                          listOf(
+                            Color.Transparent,
+                            SankalanTokens.GoldHighlight.copy(alpha = 0.55f),
+                            Color.Transparent,
+                          )
+                      ),
+                    start = Offset(20.dp.toPx(), 1.5.dp.toPx()),
+                    end = Offset(size.width - 20.dp.toPx(), 1.5.dp.toPx()),
+                    strokeWidth = 1.2.dp.toPx(),
+                  )
+                  // Subtle Bengali Alpona corner arcs + brass nameplate rivets
                   val arcR = 26.dp.toPx()
                   listOf(
                     Offset(inset, inset) to 0f,
@@ -290,6 +305,17 @@ fun HomeScreen(
                       size = Size(arcR * 2, arcR * 2),
                       style = Stroke(width = 1.2.dp.toPx()),
                     )
+                  }
+                  val rivetInset = 14.dp.toPx()
+                  val rivetR = 2.2.dp.toPx()
+                  listOf(
+                    Offset(rivetInset, rivetInset),
+                    Offset(size.width - rivetInset, rivetInset),
+                    Offset(rivetInset, size.height - rivetInset),
+                    Offset(size.width - rivetInset, size.height - rivetInset),
+                  ).forEach { pt ->
+                    drawCircle(Color.Black.copy(alpha = 0.55f), rivetR + 0.8.dp.toPx(), pt + Offset(0.5.dp.toPx(), 0.8.dp.toPx()))
+                    drawCircle(SankalanTokens.GoldHighlight.copy(alpha = 0.82f), rivetR, pt)
                   }
                 }
 
@@ -647,9 +673,9 @@ private fun CoverStyleTile(
   val palette = LocalSankalanPalette.current
   Surface(
     shape = MaterialTheme.shapes.small,
-    color = palette.shelfSurface.copy(alpha = 0.88f),
-    border = BorderStroke(1.dp, palette.borderGold.copy(alpha = 0.35f)),
-    shadowElevation = 2.dp,
+    color = palette.shelfSurface.copy(alpha = 0.90f),
+    border = BorderStroke(1.dp, palette.borderGold.copy(alpha = 0.42f)),
+    shadowElevation = 4.dp,
     modifier = modifier,
   ) {
     Row(
@@ -657,21 +683,43 @@ private fun CoverStyleTile(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(SankalanSpacing.sm),
     ) {
-      Box(
-        modifier =
-          Modifier
-            .width(28.dp)
-            .height(38.dp)
-            .clip(RoundedCornerShape(topEnd = 5.dp, bottomEnd = 5.dp, topStart = 2.dp, bottomStart = 2.dp))
-            .background(coverColor),
-        contentAlignment = Alignment.Center,
+      Surface(
+        shape = RoundedCornerShape(topEnd = 5.dp, bottomEnd = 5.dp, topStart = 2.dp, bottomStart = 2.dp),
+        color = coverColor,
+        border = BorderStroke(0.8.dp, accentColor.copy(alpha = 0.72f)),
+        shadowElevation = 4.dp,
+        modifier = Modifier.width(32.dp).height(42.dp),
       ) {
-        Text(
-          text = "ৎ",
-          fontFamily = NotoSerifBengaliFontFamily,
-          color = accentColor,
-          style = MaterialTheme.typography.labelLarge,
-        )
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+          Canvas(modifier = Modifier.fillMaxSize()) {
+            // Left cylindrical spine shading + crease
+            val spineW = 6.dp.toPx()
+            drawRect(
+              brush =
+                Brush.horizontalGradient(
+                  colors = listOf(Color.Black.copy(alpha = 0.36f), Color.White.copy(alpha = 0.12f), Color.Black.copy(alpha = 0.42f)),
+                  startX = 0f,
+                  endX = spineW,
+                ),
+              topLeft = Offset.Zero,
+              size = Size(spineW, size.height),
+            )
+            // Right cream page-stack edge
+            val pageW = 3.dp.toPx()
+            drawRect(
+              color = SankalanTokens.Paper.copy(alpha = 0.92f),
+              topLeft = Offset(size.width - pageW, 2.dp.toPx()),
+              size = Size(pageW, size.height - 4.dp.toPx()),
+            )
+          }
+          Text(
+            text = "ৎ",
+            fontFamily = NotoSerifBengaliFontFamily,
+            color = accentColor,
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(start = 2.dp, end = 1.dp),
+          )
+        }
       }
       Text(
         text = label,

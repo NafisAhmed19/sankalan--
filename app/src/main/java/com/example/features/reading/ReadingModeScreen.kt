@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -74,6 +75,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -1005,55 +1007,139 @@ private fun SlotContentRenderer(
     }
     is ReadingSlot.SinglePage -> {
       Box(modifier = Modifier.fillMaxSize().widthIn(max = 560.dp), contentAlignment = Alignment.Center) {
-        ParchmentPageSurface(
-          page = slot.page,
-          numeralStyle = numeralStyle,
-          playingVoiceElementId = playingVoiceElementId,
-          onVoiceElementClick = onVoiceElementClick,
+        // Underlying stacked parchment sheets peeking slightly beneath active page
+        Box(
+          modifier =
+            Modifier
+              .fillMaxSize()
+              .padding(start = 2.dp, top = 4.dp, end = 4.dp, bottom = 2.dp)
+              .shadow(10.dp, RoundedCornerShape(10.dp))
+              .clip(RoundedCornerShape(10.dp))
+              .background(SankalanTokens.PaperShadow)
         )
-      }
-    }
-    is ReadingSlot.SpreadPages -> {
-      Row(
-        modifier =
-          Modifier
-            .fillMaxSize()
-            .clip(RoundedCornerShape(12.dp))
-            .background(SankalanTokens.Walnut800)
-            .padding(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Box(modifier = Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.fillMaxSize().padding(end = 5.dp, bottom = 4.dp)) {
           ParchmentPageSurface(
-            page = slot.leftPage,
+            page = slot.page,
             numeralStyle = numeralStyle,
             playingVoiceElementId = playingVoiceElementId,
             onVoiceElementClick = onVoiceElementClick,
           )
         }
-        // Realistic Center Book Spine Crease
-        Box(
-          modifier =
-            Modifier
-              .width(8.dp)
-              .fillMaxHeight()
-              .background(
-                Brush.horizontalGradient(
-                  colors = listOf(SankalanTokens.PaperShadow, Color(0xFF7B634C), SankalanTokens.PaperShadow)
-                )
+      }
+    }
+    is ReadingSlot.SpreadPages -> {
+      Box(
+        modifier =
+          Modifier
+            .fillMaxSize()
+            .shadow(12.dp, RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+              Brush.verticalGradient(
+                colors = listOf(SankalanTokens.Walnut700, SankalanTokens.Walnut900)
               )
-        )
-        Box(modifier = Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-          ParchmentPageSurface(
-            page = slot.rightPage,
-            numeralStyle = numeralStyle,
-            playingVoiceElementId = playingVoiceElementId,
-            onVoiceElementClick = onVoiceElementClick,
-          )
+            )
+            .border(1.5.dp, SankalanTokens.AntiqueGold.copy(alpha = 0.72f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 8.dp, vertical = 7.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxSize(),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          // Left fore-edge stacked page layers
+          ReaderForeEdgeStack(isLeft = true)
+
+          Box(
+            modifier =
+              Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp)),
+            contentAlignment = Alignment.Center,
+          ) {
+            ParchmentPageSurface(
+              page = slot.leftPage,
+              numeralStyle = numeralStyle,
+              playingVoiceElementId = playingVoiceElementId,
+              onVoiceElementClick = onVoiceElementClick,
+            )
+          }
+
+          // Realistic 3D Center Book Spine Valley + Gold Stitched Binding Cord
+          Box(
+            modifier =
+              Modifier
+                .width(12.dp)
+                .fillMaxHeight()
+                .background(
+                  Brush.horizontalGradient(
+                    colors =
+                      listOf(
+                        SankalanTokens.PaperShadow.copy(alpha = 0.85f),
+                        Color(0xFF4A372B),
+                        Color(0xFF281B14),
+                        Color(0xFF4A372B),
+                        SankalanTokens.PaperShadow.copy(alpha = 0.85f),
+                      )
+                  )
+                ),
+          ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+              val cx = size.width * 0.5f
+              var y = 16.dp.toPx()
+              val step = 20.dp.toPx()
+              while (y < size.height - 16.dp.toPx()) {
+                drawLine(
+                  color = SankalanTokens.GoldHighlight.copy(alpha = 0.78f),
+                  start = Offset(cx, y),
+                  end = Offset(cx, y + 7.dp.toPx()),
+                  strokeWidth = 1.4.dp.toPx(),
+                )
+                y += step
+              }
+            }
+          }
+
+          Box(
+            modifier =
+              Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp)),
+            contentAlignment = Alignment.Center,
+          ) {
+            ParchmentPageSurface(
+              page = slot.rightPage,
+              numeralStyle = numeralStyle,
+              playingVoiceElementId = playingVoiceElementId,
+              onVoiceElementClick = onVoiceElementClick,
+            )
+          }
+
+          // Right fore-edge stacked page layers
+          ReaderForeEdgeStack(isLeft = false)
         }
       }
     }
     null -> Unit
+  }
+}
+
+@Composable
+private fun ReaderForeEdgeStack(isLeft: Boolean) {
+  Row(modifier = Modifier.fillMaxHeight().padding(vertical = 2.dp)) {
+    val layers =
+      if (isLeft) listOf(SankalanTokens.PaperShadow, Color(0xFFDDCBB2), SankalanTokens.Paper)
+      else listOf(SankalanTokens.Paper, Color(0xFFDDCBB2), SankalanTokens.PaperShadow)
+    layers.forEach { layerColor ->
+      Box(
+        modifier =
+          Modifier
+            .width(1.6.dp)
+            .fillMaxHeight()
+            .background(layerColor)
+      )
+    }
   }
 }
 

@@ -398,6 +398,9 @@ interface SankalanStrings {
   val updateCopySha256Btn: String
   val updateSha256CopiedMsg: String
   val updateCustomSourceUnconfirmedErr: String
+  val updateInPlaceSafeBadge: String
+  val updateVerifyDetailsToggle: String
+  val postUpdateSyncedNotice: String
 
   // UX Polish: Inline on-paper typing, Word bar, Quick-Tool Orb, Multi-shelf & NRST.tech Owner Card
   val homeHeroTagline: String
@@ -761,7 +764,7 @@ object StringsEn : SankalanStrings {
   override val highContrastDescription = "Boosts text and border contrast across dark and light surfaces."
   override val privacyAndStorageTitle = "Privacy & Local Storage"
   override val privacyAndStorageBody = "All journals, voice clips, and PIN hashes stay strictly offline on your device. No account or hidden telemetry exists."
-  override val appVersionLabel = "Sankalan-t · Version 1.0.4 (NRST.tech)"
+  override val appVersionLabel = "Sankalan-t · Version 1.0.5 (NRST.tech)"
 
   override val studioCatFlorals = "Florals (Pack 2)"
   override val studioCatEphemera = "Ephemera (Pack 3)"
@@ -881,6 +884,9 @@ object StringsEn : SankalanStrings {
   override val updateCopySha256Btn = "Copy SHA-256"
   override val updateSha256CopiedMsg = "APK SHA-256 copied!"
   override val updateCustomSourceUnconfirmedErr = "Confirm the custom update source or reset to the official repo first."
+  override val updateInPlaceSafeBadge = "In-place update · Keeps all existing diaries, photos & settings safe (no uninstall needed)"
+  override val updateVerifyDetailsToggle = "Security verification details (optional)"
+  override val postUpdateSyncedNotice = "Updated cleanly in-place — all journals & Drive sync are up to date."
 
   override val homeHeroTagline = "With the Memories of Your Life."
   override val editorInlineTextHint = "Tap paper & type directly here…"
@@ -1241,7 +1247,7 @@ object StringsBnBd : SankalanStrings {
   override val highContrastDescription = "ডার্ক ও লাইট উভয় মোডে লেখা ও বর্ডারের স্পষ্টতা বাড়ায়।"
   override val privacyAndStorageTitle = "গোপনীয়তা ও লোকাল স্টোরেজ"
   override val privacyAndStorageBody = "আপনার সমস্ত ডায়েরি, ভয়েস নোট ও পিন কোড সম্পূর্ণ অফলাইনে নিজস্ব ডিভাইসে সুরক্ষিত থাকে।"
-  override val appVersionLabel = "সংকলন-ৎ · সংস্করণ ১.০.৪ (NRST.tech)"
+  override val appVersionLabel = "সংকলন-ৎ · সংস্করণ ১.০.৫ (NRST.tech)"
 
   override val studioCatFlorals = "ফুল ও পাতা (প্যাক ২)"
   override val studioCatEphemera = "ইফেমেরা ও কাগজ (প্যাক ৩)"
@@ -1361,6 +1367,9 @@ object StringsBnBd : SankalanStrings {
   override val updateCopySha256Btn = "SHA-256 কপি করুন"
   override val updateSha256CopiedMsg = "APK SHA-256 কপি হয়েছে!"
   override val updateCustomSourceUnconfirmedErr = "আগে কাস্টম আপডেট সোর্স নিশ্চিত করুন অথবা অফিশিয়াল রিপোজিটরিতে ফিরে যান।"
+  override val updateInPlaceSafeBadge = "ইন-প্লেস আপডেট · আপনার আগের সব ডায়েরি, ছবি ও সেটিংস অক্ষত থাকবে (আনইনস্টল লাগবে না)"
+  override val updateVerifyDetailsToggle = "নিরাপত্তা যাচাই তথ্য (ঐচ্ছিক)"
+  override val postUpdateSyncedNotice = "সফলভাবে আপডেট সম্পন্ন — আপনার সব ডায়েরি নিরাপদে সংরক্ষিত ও সিঙ্ক হয়েছে।"
 
   override val homeHeroTagline = "আপনার জীবনের স্মৃতির সাথে"
   override val editorInlineTextHint = "কাগজের লাইনের ভেতরে সরাসরি লিখুন…"

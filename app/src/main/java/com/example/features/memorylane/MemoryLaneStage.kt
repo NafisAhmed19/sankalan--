@@ -1183,38 +1183,58 @@ fun MemoryLaneStage(
                 )
               } else {
                 if (bookFrame.outgoingAlpha > 0.01f) {
-                  BookCoverArt(
-                    diary = activeTransition.outgoing.diaryWithPages.diary,
-                    pageCount = activeTransition.outgoing.diaryWithPages.pages.size,
-                    numeralStyle = numeralStyle,
-                    isBack = false,
+                  Box(
                     modifier =
                       Modifier
-                        .width(126.dp)
-                        .height(174.dp)
                         .graphicsLayer {
                           translationX = bookFrame.outgoingSlideFraction * stageWidthPx * 0.72f
                           rotationZ = bookFrame.outgoingTiltDeg
                           alpha = bookFrame.outgoingAlpha
                         },
-                  )
+                    contentAlignment = Alignment.BottomCenter,
+                  ) {
+                    Canvas(modifier = Modifier.width(126.dp).height(12.dp)) {
+                      drawOval(
+                        color = Color.Black.copy(alpha = 0.45f),
+                        topLeft = Offset(8.dp.toPx(), 2.dp.toPx()),
+                        size = Size(size.width - 16.dp.toPx(), 8.dp.toPx()),
+                      )
+                    }
+                    BookCoverArt(
+                      diary = activeTransition.outgoing.diaryWithPages.diary,
+                      pageCount = activeTransition.outgoing.diaryWithPages.pages.size,
+                      numeralStyle = numeralStyle,
+                      isBack = false,
+                      modifier = Modifier.padding(bottom = 4.dp).width(126.dp).height(174.dp),
+                    )
+                  }
                 }
                 if (bookFrame.showIncomingCover && bookFrame.incomingAlpha > 0.01f) {
-                  BookCoverArt(
-                    diary = activeTransition.incoming.diaryWithPages.diary,
-                    pageCount = activeTransition.incoming.diaryWithPages.pages.size,
-                    numeralStyle = numeralStyle,
-                    isBack = false,
+                  Box(
                     modifier =
                       Modifier
-                        .width(126.dp)
-                        .height(174.dp)
                         .graphicsLayer {
                           translationX = bookFrame.incomingSlideFraction * stageWidthPx * 0.72f
                           rotationZ = bookFrame.incomingTiltDeg
                           alpha = bookFrame.incomingAlpha
                         },
-                  )
+                    contentAlignment = Alignment.BottomCenter,
+                  ) {
+                    Canvas(modifier = Modifier.width(126.dp).height(12.dp)) {
+                      drawOval(
+                        color = Color.Black.copy(alpha = 0.45f),
+                        topLeft = Offset(8.dp.toPx(), 2.dp.toPx()),
+                        size = Size(size.width - 16.dp.toPx(), 8.dp.toPx()),
+                      )
+                    }
+                    BookCoverArt(
+                      diary = activeTransition.incoming.diaryWithPages.diary,
+                      pageCount = activeTransition.incoming.diaryWithPages.pages.size,
+                      numeralStyle = numeralStyle,
+                      isBack = false,
+                      modifier = Modifier.padding(bottom = 4.dp).width(126.dp).height(174.dp),
+                    )
+                  }
                 }
               }
             }

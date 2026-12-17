@@ -23,6 +23,30 @@ private val Context.settingsDataStore: DataStore<Preferences> by
 
 class SettingsRepository(private val context: Context) {
 
+  companion object {
+    const val DEFAULT_UPDATE_REPO = "NafisAhmed19/sankalan-releases"
+
+    internal fun normalizeUpdateRepo(raw: String?): String {
+      val trimmed = raw?.trim().orEmpty()
+      if (trimmed.isEmpty()) return DEFAULT_UPDATE_REPO
+      val normalizedSlug =
+        trimmed
+          .removePrefix("https://github.com/")
+          .removePrefix("http://github.com/")
+          .trim('/')
+          .removeSuffix(".git")
+      return if (
+        normalizedSlug.equals("nrstech-dev/sankalan-releases", ignoreCase = true) ||
+          normalizedSlug.equals("NafisAhmed19/sankalan--", ignoreCase = true) ||
+          normalizedSlug.equals("NafisAhmed19/sankalan-releases", ignoreCase = true)
+      ) {
+        DEFAULT_UPDATE_REPO
+      } else {
+        trimmed
+      }
+    }
+  }
+
   private object Keys {
     val LANGUAGE = stringPreferencesKey("language")
     val THEME_MODE = stringPreferencesKey("theme_mode")
@@ -45,6 +69,7 @@ class SettingsRepository(private val context: Context) {
     val DRIVE_LAST_SYNCED_AT_MS = longPreferencesKey("drive_last_synced_at_ms")
     val DRIVE_LAST_SYNC_STATUS = stringPreferencesKey("drive_last_sync_status")
     val DRIVE_PROMPT_NOTIFIED_ONCE = booleanPreferencesKey("drive_prompt_notified_once")
+    val LAST_SEEN_VERSION_CODE = intPreferencesKey("last_seen_version_code")
   }
 
   val settingsFlow: Flow<AppSettings> =
@@ -65,15 +90,13 @@ class SettingsRepository(private val context: Context) {
         reminderMinute = (prefs[Keys.REMINDER_MINUTE] ?: 0).coerceIn(0, 59),
         lockEnabled = prefs[Keys.LOCK_ENABLED] ?: false,
         hasChosenInitialLanguage = prefs[Keys.HAS_CHOSEN_INITIAL_LANGUAGE] ?: false,
-        githubUpdateRepo =
-          prefs[Keys.GITHUB_UPDATE_REPO]
-            ?.takeUnless { it.isBlank() || it == "nrstech-dev/sankalan-releases" }
-            ?: "NafisAhmed19/sankalan--",
+        githubUpdateRepo = normalizeUpdateRepo(prefs[Keys.GITHUB_UPDATE_REPO]),
         isCustomUpdateRepoConfirmed = prefs[Keys.CUSTOM_UPDATE_REPO_CONFIRMED] ?: false,
         driveAutoSyncEnabled = prefs[Keys.DRIVE_AUTO_SYNC_ENABLED] ?: false,
         driveLastSyncedAtMs = prefs[Keys.DRIVE_LAST_SYNCED_AT_MS] ?: 0L,
         driveLastSyncStatus = prefs[Keys.DRIVE_LAST_SYNC_STATUS] ?: "",
         drivePromptNotifiedOnce = prefs[Keys.DRIVE_PROMPT_NOTIFIED_ONCE] ?: false,
+        lastSeenVersionCode = prefs[Keys.LAST_SEEN_VERSION_CODE] ?: 0,
       )
     }
 
@@ -138,7 +161,7 @@ class SettingsRepository(private val context: Context) {
   }
 
   suspend fun setGithubUpdateRepo(repo: String) {
-    val clean = repo.trim().ifEmpty { "NafisAhmed19/sankalan--" }
+    val clean = normalizeUpdateRepo(repo)
     context.settingsDataStore.edit { prefs ->
       if (prefs[Keys.GITHUB_UPDATE_REPO] != clean) {
         prefs[Keys.CUSTOM_UPDATE_REPO_CONFIRMED] = false
@@ -171,5 +194,9 @@ class SettingsRepository(private val context: Context) {
 
   suspend fun setDrivePromptNotifiedOnce(notified: Boolean) {
     context.settingsDataStore.edit { it[Keys.DRIVE_PROMPT_NOTIFIED_ONCE] = notified }
+  }
+
+  suspend fun setLastSeenVersionCode(versionCode: Int) {
+    context.settingsDataStore.edit { it[Keys.LAST_SEEN_VERSION_CODE] = versionCode }
   }
 }

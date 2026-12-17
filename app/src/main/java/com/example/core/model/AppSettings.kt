@@ -61,12 +61,13 @@ data class AppSettings(
   val reminderMinute: Int = 0,
   val lockEnabled: Boolean = false,
   val hasChosenInitialLanguage: Boolean = false,
-  val githubUpdateRepo: String = "NafisAhmed19/sankalan--",
+  val githubUpdateRepo: String = "NafisAhmed19/sankalan-releases",
   val isCustomUpdateRepoConfirmed: Boolean = false,
   val driveAutoSyncEnabled: Boolean = false,
   val driveLastSyncedAtMs: Long = 0L,
   val driveLastSyncStatus: String = "",
   val drivePromptNotifiedOnce: Boolean = false,
+  val lastSeenVersionCode: Int = 0,
 )
 
 /**

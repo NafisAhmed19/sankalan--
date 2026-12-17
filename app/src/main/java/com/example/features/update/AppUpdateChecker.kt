@@ -18,7 +18,9 @@ import android.net.Uri
 import android.os.Build
 import android.util.Base64
 import androidx.annotation.Keep
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,7 +33,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.CheckCircleOutline
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.NewReleases
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -110,8 +115,8 @@ object AppUpdateChecker {
   private val moshi = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()
   private val adapter = moshi.adapter(UpdateReleaseManifest::class.java)
 
-  const val TRUSTED_DEFAULT_REPO = "NafisAhmed19/sankalan--"
-  val OFFICIAL_REPOS = setOf("NafisAhmed19/sankalan--", "NafisAhmed19/sankalan-releases")
+  const val TRUSTED_DEFAULT_REPO = "NafisAhmed19/sankalan-releases"
+  val OFFICIAL_REPOS = setOf("NafisAhmed19/sankalan-releases", "NafisAhmed19/sankalan--")
   val TRUSTED_GITHUB_HOSTS =
     setOf(
       "github.com",
@@ -480,6 +485,17 @@ object AppUpdateNotifier {
       prefs.edit().putInt(KEY_LAST_NOTIFIED_VERSION, release.versionCode).apply()
     }
   }
+
+  fun clearIfUpToDate(context: Context, currentVersionCode: Int) {
+    runCatching {
+      val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      val lastNotified = prefs.getInt(KEY_LAST_NOTIFIED_VERSION, -1)
+      if (lastNotified > 0 && currentVersionCode >= lastNotified) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        manager?.cancel(NOTIFICATION_ID)
+      }
+    }
+  }
 }
 
 object AppUpdateScheduler {
@@ -555,6 +571,7 @@ fun UpdateAvailableDialog(
   val palette = LocalSankalanPalette.current
   val context = LocalContext.current
   var copiedDigest by remember { mutableStateOf(false) }
+  var showVerifyDetails by remember { mutableStateOf(false) }
   val notes =
     if (language == AppLanguage.BN_BD) {
       release.changelogBn.ifBlank { release.changelogEn }
@@ -591,54 +608,103 @@ fun UpdateAvailableDialog(
             )
           }
         }
+        Surface(
+          shape = MaterialTheme.shapes.small,
+          color = palette.shelfSurface.copy(alpha = 0.85f),
+          border = BorderStroke(1.dp, palette.borderGold.copy(alpha = 0.55f)),
+          modifier = Modifier.fillMaxWidth().testTag("update_in_place_badge"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.Shield,
+              contentDescription = null,
+              tint = palette.goldAccent,
+              modifier = Modifier.size(16.dp),
+            )
+            Text(
+              text = strings.updateInPlaceSafeBadge,
+              style = MaterialTheme.typography.labelSmall,
+              color = palette.textPrimary,
+            )
+          }
+        }
         if (notes.isNotBlank()) {
           Text(notes, style = MaterialTheme.typography.bodyMedium, color = palette.textPrimary)
         }
         if (normalizedSha.isNotEmpty()) {
-          Surface(
-            shape = MaterialTheme.shapes.small,
-            color = palette.shelfSurface,
-            border = BorderStroke(1.dp, palette.borderSubtle),
-            modifier = Modifier.fillMaxWidth(),
+          Row(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .minimumInteractiveComponentSize()
+                .clickable { showVerifyDetails = !showVerifyDetails }
+                .padding(vertical = 2.dp)
+                .testTag("update_verify_details_toggle"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
           ) {
-            Column(
-              modifier = Modifier.padding(SankalanSpacing.sm),
-              verticalArrangement = Arrangement.spacedBy(6.dp),
+            Text(
+              text = strings.updateVerifyDetailsToggle,
+              style = MaterialTheme.typography.labelSmall,
+              color = palette.textSecondary,
+            )
+            Icon(
+              imageVector = if (showVerifyDetails) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+              contentDescription = strings.updateVerifyDetailsToggle,
+              tint = palette.goldAccent,
+              modifier = Modifier.size(18.dp),
+            )
+          }
+          AnimatedVisibility(visible = showVerifyDetails) {
+            Surface(
+              shape = MaterialTheme.shapes.small,
+              color = palette.shelfSurface,
+              border = BorderStroke(1.dp, palette.borderSubtle),
+              modifier = Modifier.fillMaxWidth(),
             ) {
-              Text(
-                text = strings.updateApkSha256Label,
-                style = MaterialTheme.typography.labelSmall,
-                color = palette.goldAccent,
-              )
-              Text(
-                text = normalizedSha,
-                style = MaterialTheme.typography.labelSmall,
-                color = palette.textSecondary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-              )
-              OutlinedButton(
-                onClick = {
-                  val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                  cm?.setPrimaryClip(ClipData.newPlainText("APK SHA-256", normalizedSha))
-                  copiedDigest = true
-                },
-                border = BorderStroke(1.dp, palette.borderSubtle),
-                shape = MaterialTheme.shapes.small,
-                modifier = Modifier.minimumInteractiveComponentSize().testTag("update_copy_sha256_btn"),
+              Column(
+                modifier = Modifier.padding(SankalanSpacing.sm),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
               ) {
-                Icon(
-                  imageVector = if (copiedDigest) Icons.Outlined.CheckCircleOutline else Icons.Outlined.ContentCopy,
-                  contentDescription = null,
-                  tint = palette.goldAccent,
-                  modifier = Modifier.size(14.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                  text = if (copiedDigest) strings.updateSha256CopiedMsg else strings.updateCopySha256Btn,
+                  text = strings.updateApkSha256Label,
                   style = MaterialTheme.typography.labelSmall,
-                  color = palette.textPrimary,
+                  color = palette.goldAccent,
                 )
+                Text(
+                  text = normalizedSha,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = palette.textSecondary,
+                  maxLines = 2,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                OutlinedButton(
+                  onClick = {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    cm?.setPrimaryClip(ClipData.newPlainText("APK SHA-256", normalizedSha))
+                    copiedDigest = true
+                  },
+                  border = BorderStroke(1.dp, palette.borderSubtle),
+                  shape = MaterialTheme.shapes.small,
+                  modifier = Modifier.minimumInteractiveComponentSize().testTag("update_copy_sha256_btn"),
+                ) {
+                  Icon(
+                    imageVector = if (copiedDigest) Icons.Outlined.CheckCircleOutline else Icons.Outlined.ContentCopy,
+                    contentDescription = null,
+                    tint = palette.goldAccent,
+                    modifier = Modifier.size(14.dp),
+                  )
+                  Spacer(modifier = Modifier.width(6.dp))
+                  Text(
+                    text = if (copiedDigest) strings.updateSha256CopiedMsg else strings.updateCopySha256Btn,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textPrimary,
+                  )
+                }
               }
             }
           }

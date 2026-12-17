@@ -546,9 +546,22 @@ private fun AuthenticatedSankalanShell(
       }
     }
 
-  LaunchedEffect(uiState.isLoaded) {
+  LaunchedEffect(uiState.isLoaded, settings.lastSeenVersionCode) {
     if (uiState.isLoaded) {
       AppUpdateScheduler.schedulePeriodicCheck(context)
+      AppUpdateNotifier.clearIfUpToDate(context, BuildConfig.VERSION_CODE)
+      if (BuildConfig.VERSION_CODE > settings.lastSeenVersionCode) {
+        val upgradedFromPrevious = settings.lastSeenVersionCode > 0
+        viewModel.markLastSeenVersionCode(BuildConfig.VERSION_CODE)
+        if (upgradedFromPrevious && settings.driveAutoSyncEnabled) {
+          DriveSyncScheduler.schedulePeriodicSync(context)
+          launchDriveSync(
+            interactiveConsent = false,
+            enableAutoSyncOnSuccess = true,
+            onFeedback = { driveStatusBanner = strings.postUpdateSyncedNotice },
+          )
+        }
+      }
     }
   }
 

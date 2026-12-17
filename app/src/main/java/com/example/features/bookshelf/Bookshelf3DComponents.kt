@@ -186,7 +186,7 @@ fun WalnutShelfCabinetRow(
           drawRect(
             brush =
               Brush.horizontalGradient(
-                colors = listOf(SankalanTokens.Walnut700, Color.Black.copy(alpha = 0.45f))
+                colors = listOf(SankalanTokens.Walnut700, Color.Black.copy(alpha = 0.52f))
               ),
             topLeft = Offset.Zero,
             size = Size(stileW, size.height),
@@ -194,10 +194,31 @@ fun WalnutShelfCabinetRow(
           drawRect(
             brush =
               Brush.horizontalGradient(
-                colors = listOf(Color.Black.copy(alpha = 0.45f), SankalanTokens.Walnut700)
+                colors = listOf(Color.Black.copy(alpha = 0.52f), SankalanTokens.Walnut700)
               ),
             topLeft = Offset(size.width - stileW, 0f),
             size = Size(stileW, size.height),
+          )
+          // Deep recessed back-wall ambient occlusion along top molding & bottom shelf seam
+          drawRect(
+            brush =
+              Brush.verticalGradient(
+                colors = listOf(Color.Black.copy(alpha = 0.42f), Color.Transparent),
+                startY = 0f,
+                endY = 22.dp.toPx(),
+              ),
+            topLeft = Offset.Zero,
+            size = Size(size.width, 22.dp.toPx()),
+          )
+          drawRect(
+            brush =
+              Brush.verticalGradient(
+                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.48f)),
+                startY = size.height - 20.dp.toPx(),
+                endY = size.height,
+              ),
+            topLeft = Offset(0f, size.height - 20.dp.toPx()),
+            size = Size(size.width, 20.dp.toPx()),
           )
         }
 
@@ -289,11 +310,11 @@ fun WalnutShelfCabinetRow(
         }
       }
 
-      // 3D Walnut Wooden Shelf Ledge (Top bevel + Woodgrain + Gold Inlay + Brass Studs + Drop Shadow)
-      Canvas(modifier = Modifier.fillMaxWidth().height(28.dp)) {
+      // 3D Walnut Wooden Shelf Ledge (Top bevel + Woodgrain + Gold Inlay + Brass Studs + Corbels + Drop Shadow)
+      Canvas(modifier = Modifier.fillMaxWidth().height(34.dp)) {
         val topBevelH = 6.dp.toPx()
         val frontH = 15.dp.toPx()
-        val shadowH = 7.dp.toPx()
+        val shadowH = 13.dp.toPx()
 
         // Top receding horizontal wood plane (lighter due to overhead light)
         val topPlane =
@@ -306,15 +327,30 @@ fun WalnutShelfCabinetRow(
           }
         drawPath(
           path = topPlane,
-          brush = Brush.verticalGradient(colors = listOf(shelfWoodTop.copy(alpha = 0.88f), shelfWoodTop)),
+          brush = Brush.verticalGradient(colors = listOf(shelfWoodTop.copy(alpha = 0.90f), shelfWoodTop)),
+        )
+
+        // Subtle warm pool reflection on the center shelf top from overhead lamp
+        drawRect(
+          brush =
+            Brush.horizontalGradient(
+              colors =
+                listOf(
+                  Color.Transparent,
+                  SankalanTokens.GoldHighlight.copy(alpha = 0.14f),
+                  Color.Transparent,
+                )
+            ),
+          topLeft = Offset(0f, 0f),
+          size = Size(size.width, topBevelH),
         )
 
         // Chamfered specular highlight along front lip
         drawLine(
-          color = Color.White.copy(alpha = 0.14f),
+          color = Color.White.copy(alpha = 0.18f),
           start = Offset(0f, topBevelH),
           end = Offset(size.width, topBevelH),
-          strokeWidth = 0.8.dp.toPx(),
+          strokeWidth = 0.9.dp.toPx(),
         )
 
         // Front thick shelf face
@@ -328,7 +364,7 @@ fun WalnutShelfCabinetRow(
         val grainOffsets = listOf(3.dp.toPx(), 7.5.dp.toPx(), 11.5.dp.toPx())
         grainOffsets.forEachIndexed { idx, dy ->
           drawLine(
-            color = Color.Black.copy(alpha = if (idx == 1) 0.16f else 0.10f),
+            color = Color.Black.copy(alpha = if (idx == 1) 0.18f else 0.11f),
             start = Offset(14.dp.toPx(), topBevelH + dy),
             end = Offset(size.width - 14.dp.toPx(), topBevelH + dy),
             strokeWidth = 0.7.dp.toPx(),
@@ -338,15 +374,23 @@ fun WalnutShelfCabinetRow(
         // Antique-gold inlay trim line along front shelf edge + corner brass bracket rivets
         val inlayY = topBevelH + 4.5.dp.toPx()
         drawLine(
-          color = SankalanTokens.AntiqueGold.copy(alpha = 0.62f),
+          brush =
+            Brush.horizontalGradient(
+              colors =
+                listOf(
+                  SankalanTokens.AntiqueGold.copy(alpha = 0.48f),
+                  SankalanTokens.GoldHighlight.copy(alpha = 0.78f),
+                  SankalanTokens.AntiqueGold.copy(alpha = 0.48f),
+                )
+            ),
           start = Offset(12.dp.toPx(), inlayY),
           end = Offset(size.width - 12.dp.toPx(), inlayY),
           strokeWidth = 1.dp.toPx(),
         )
         val studY = topBevelH + frontH * 0.5f
-        val studRadius = 2.dp.toPx()
-        drawCircle(SankalanTokens.GoldHighlight.copy(alpha = 0.78f), studRadius, Offset(10.dp.toPx(), studY))
-        drawCircle(SankalanTokens.GoldHighlight.copy(alpha = 0.78f), studRadius, Offset(size.width - 10.dp.toPx(), studY))
+        val studRadius = 2.1.dp.toPx()
+        drawCircle(SankalanTokens.GoldHighlight.copy(alpha = 0.85f), studRadius, Offset(10.dp.toPx(), studY))
+        drawCircle(SankalanTokens.GoldHighlight.copy(alpha = 0.85f), studRadius, Offset(size.width - 10.dp.toPx(), studY))
 
         // Deep drop shadow beneath shelf ledge
         drawRect(
@@ -354,6 +398,32 @@ fun WalnutShelfCabinetRow(
           topLeft = Offset(0f, topBevelH + frontH),
           size = Size(size.width, shadowH),
         )
+
+        // Carved wooden corbel brackets supporting left & right underside of the shelf
+        val corbelTop = topBevelH + frontH
+        val corbelW = 14.dp.toPx()
+        val corbelH = 11.dp.toPx()
+        val leftCorbel =
+          Path().apply {
+            moveTo(2.dp.toPx(), corbelTop)
+            lineTo(2.dp.toPx() + corbelW, corbelTop)
+            quadraticTo(2.dp.toPx() + corbelW * 0.45f, corbelTop + corbelH * 0.55f, 2.dp.toPx(), corbelTop + corbelH)
+            close()
+          }
+        val rightCorbel =
+          Path().apply {
+            moveTo(size.width - 2.dp.toPx(), corbelTop)
+            lineTo(size.width - 2.dp.toPx() - corbelW, corbelTop)
+            quadraticTo(
+              size.width - 2.dp.toPx() - corbelW * 0.45f,
+              corbelTop + corbelH * 0.55f,
+              size.width - 2.dp.toPx(),
+              corbelTop + corbelH,
+            )
+            close()
+          }
+        drawPath(leftCorbel, color = SankalanTokens.Walnut800)
+        drawPath(rightCorbel, color = SankalanTokens.Walnut800)
       }
     }
   }
@@ -405,13 +475,35 @@ fun BookSpine3D(
       val sideDepth = 8.dp.toPx()
       val topSkim = 7.dp.toPx()
 
+      // Contact shadow anchoring spine base onto the shelf surface
+      drawOval(
+        color = Color.Black.copy(alpha = 0.52f),
+        topLeft = Offset(2.dp.toPx(), size.height - 5.dp.toPx()),
+        size = Size(spineW + sideDepth, 7.dp.toPx()),
+      )
+
       // Drop shadow on cabinet wall behind book
       drawRoundRect(
-        color = Color.Black.copy(alpha = 0.42f),
+        color = Color.Black.copy(alpha = 0.46f),
         topLeft = Offset(4.dp.toPx(), topSkim + 2.dp.toPx()),
         size = Size(spineW + sideDepth, size.height - topSkim - 2.dp.toPx()),
         cornerRadius = CornerRadius(3.dp.toPx()),
       )
+
+      // Subtle silk bookmark ribbon peeking gently at bottom-right of spine if journal has > 5 pages
+      if (pageCount > 5) {
+        val ribbonLeft = spineW + 0.5.dp.toPx()
+        val ribbonPath =
+          Path().apply {
+            moveTo(ribbonLeft, size.height - 16.dp.toPx())
+            lineTo(ribbonLeft + 5.5.dp.toPx(), size.height - 16.dp.toPx())
+            lineTo(ribbonLeft + 5.5.dp.toPx(), size.height - 1.dp.toPx())
+            lineTo(ribbonLeft + 2.75.dp.toPx(), size.height - 4.5.dp.toPx())
+            lineTo(ribbonLeft, size.height - 1.dp.toPx())
+            close()
+          }
+        drawPath(ribbonPath, color = SankalanTokens.Terracotta.copy(alpha = 0.90f))
+      }
 
       // Top angled cream paper-block edge (visible 3D thickness)
       val paperBlock =
@@ -448,10 +540,14 @@ fun BookSpine3D(
           Brush.horizontalGradient(
             colors =
               listOf(
-                baseColor.copy(alpha = 0.82f),
+                baseColor.copy(alpha = 0.80f),
                 baseColor,
-                baseColor.copy(red = (baseColor.red * 1.15f).coerceAtMost(1f), green = (baseColor.green * 1.15f).coerceAtMost(1f), blue = (baseColor.blue * 1.15f).coerceAtMost(1f)),
-                baseColor.copy(alpha = 0.78f),
+                baseColor.copy(
+                  red = (baseColor.red * 1.18f).coerceAtMost(1f),
+                  green = (baseColor.green * 1.18f).coerceAtMost(1f),
+                  blue = (baseColor.blue * 1.18f).coerceAtMost(1f),
+                ),
+                baseColor.copy(alpha = 0.74f),
               ),
             startX = 0f,
             endX = spineW,
@@ -461,6 +557,13 @@ fun BookSpine3D(
         cornerRadius = CornerRadius(4.dp.toPx()),
       )
 
+      // Top woven headband cap on the spine
+      drawRect(
+        color = accentColor.copy(alpha = 0.82f),
+        topLeft = Offset(3.dp.toPx(), spineRectTop + 1.5.dp.toPx()),
+        size = Size(spineW - 6.dp.toPx(), 2.8.dp.toPx()),
+      )
+
       // Spine craftsmanship details (Ribbed Gold bands, Smooth Leather bevel, or Stitched Cloth)
       when (diary.cover.spineStyle) {
         SpineStyle.RIBBED_GOLD -> {
@@ -468,13 +571,16 @@ fun BookSpine3D(
           ribPositions.forEach { frac ->
             val ry = spineRectTop + spineRectHeight * frac
             drawLine(
-              color = accentColor.copy(alpha = 0.85f),
+              brush =
+                Brush.horizontalGradient(
+                  colors = listOf(accentColor.copy(alpha = 0.7f), SankalanTokens.GoldHighlight, accentColor.copy(alpha = 0.7f))
+                ),
               start = Offset(3.dp.toPx(), ry),
               end = Offset(spineW - 3.dp.toPx(), ry),
-              strokeWidth = 2.dp.toPx(),
+              strokeWidth = 2.2.dp.toPx(),
             )
             drawLine(
-              color = Color.Black.copy(alpha = 0.35f),
+              color = Color.Black.copy(alpha = 0.38f),
               start = Offset(3.dp.toPx(), ry + 2.dp.toPx()),
               end = Offset(spineW - 3.dp.toPx(), ry + 2.dp.toPx()),
               strokeWidth = 1.dp.toPx(),
@@ -1222,7 +1328,7 @@ fun BookCoverArt(
             style = Stroke(width = (0.8f * scale).dp.toPx()),
           )
 
-          // Brass metal corner protectors on outer fore-edge corners
+          // Brass metal corner protectors + engraved rivet pins on outer fore-edge corners
           val capSize = (20f * scale).dp.toPx().coerceAtLeast(12f)
           val outerX = if (isBack) 0f else size.width
           val capSign = if (isBack) 1f else -1f
@@ -1240,8 +1346,11 @@ fun BookCoverArt(
               lineTo(outerX, size.height - capSize)
               close()
             }
-          drawPath(topCorner, color = accentColor.copy(alpha = 0.88f))
-          drawPath(botCorner, color = accentColor.copy(alpha = 0.88f))
+          drawPath(topCorner, color = accentColor.copy(alpha = 0.90f))
+          drawPath(botCorner, color = accentColor.copy(alpha = 0.90f))
+          val rivetR = (1.5f * scale).dp.toPx().coerceAtLeast(1f)
+          drawCircle(SankalanTokens.Walnut900.copy(alpha = 0.55f), rivetR, Offset(outerX + capSign * capSize * 0.34f, capSize * 0.34f))
+          drawCircle(SankalanTokens.Walnut900.copy(alpha = 0.55f), rivetR, Offset(outerX + capSign * capSize * 0.34f, size.height - capSize * 0.34f))
 
           // Center gilded crest oval ring
           drawOval(
@@ -1304,6 +1413,31 @@ fun BookCoverArt(
           )
         }
       }
+
+      // 1E. Visible 3D Fore-Edge Cream Page Stack Strip along the outer edge of closed cover
+      val foreEdgeW = (4.8f * scale).dp.toPx().coerceAtLeast(3.dp.toPx())
+      val foreEdgeX = if (isBack) 0f else size.width - foreEdgeW
+      drawRect(
+        brush =
+          Brush.horizontalGradient(
+            colors =
+              if (!isBack) {
+                listOf(SankalanTokens.PaperShadow, SankalanTokens.Paper, SankalanTokens.PaperShadow)
+              } else {
+                listOf(SankalanTokens.PaperShadow, SankalanTokens.Paper, SankalanTokens.PaperShadow)
+              },
+            startX = foreEdgeX,
+            endX = foreEdgeX + foreEdgeW,
+          ),
+        topLeft = Offset(foreEdgeX, 4.dp.toPx()),
+        size = Size(foreEdgeW, size.height - 8.dp.toPx()),
+      )
+      drawLine(
+        color = Color.Black.copy(alpha = 0.34f),
+        start = Offset(if (isBack) foreEdgeW else foreEdgeX, 4.dp.toPx()),
+        end = Offset(if (isBack) foreEdgeW else foreEdgeX, size.height - 4.dp.toPx()),
+        strokeWidth = 0.9.dp.toPx(),
+      )
     }
 
     // 2. Proportional Cover Typography & Monogram Crest
